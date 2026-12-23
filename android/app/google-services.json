@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1048989331968",
+    "project_id": "cinevo-1c0bc",
+    "storage_bucket": "cinevo-1c0bc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1048989331968:android:7bb78550ddeadb4830dee5",
+        "android_client_info": {
+          "package_name": "com.example.cinevo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCDJ_puFusbUoD6ZzwusdbHONXpz6gdEI0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
