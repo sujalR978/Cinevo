@@ -7,7 +7,7 @@ class AppTheme {
   AppTheme._();
 
   static ThemeData get darkTheme {
-    final baseTextTheme = ThemeData(brightness: Brightness.dark).textTheme;
+    
 
     return ThemeData(
       useMaterial3: true,

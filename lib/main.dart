@@ -1,9 +1,11 @@
+import 'package:cinevo/features/authentication/screens/login_screen.dart';
 import 'package:cinevo/features/authentication/screens/splash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'firebase_options.dart';
 
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
@@ -19,7 +21,13 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Flutter Demo',
       theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.deepPurple)),
-      home: const SplashScreen(),
+      home: SplashScreen(
+        onFinished: () {
+          navigatorKey.currentState?.pushReplacement(
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+          );
+        },
+      ),
     );
   }
 }
