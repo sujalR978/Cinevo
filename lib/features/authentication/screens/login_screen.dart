@@ -20,7 +20,9 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
 
   int _selectedTab = 0;
-  int _selectedRole = 0;
+
+  // Used to detect a scroll / drag anywhere on the screen
+  double? _pointerStartY;
 
   static const _tabs = ['Sign In', 'Register', 'Theatre App'];
 
@@ -30,6 +32,8 @@ class _LoginScreenState extends State<LoginScreen> {
     _passwordController.dispose();
     super.dispose();
   }
+
+  void _hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
   void _onTabTapped(int index) {
     if (index == _selectedTab) return;
@@ -58,40 +62,66 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return Scaffold(
-      backgroundColor: AppColors.midnightNavy,
-      body: AuthBackground(
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildHeader(textTheme),
-                    const SizedBox(height: 36),
-                    _buildTabSelector(textTheme),
-                    const SizedBox(height: 24),
-                    _buildLoginCard(textTheme),
-                    const SizedBox(height: 32),
-                    TextButton(
-                      onPressed: () {
-                        // TODO: Navigate to Guest Home / MainNavigator
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.pureWhite,
-                      ),
-                      child: const Text('Continue as Guest to Browse Movies'),
+    // Listener: closes the keyboard when the finger moves up/down anywhere
+    // (even on the card). GestureDetector: closes it on a tap.
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => _pointerStartY = e.position.dy,
+      onPointerMove: (e) {
+        final startY = _pointerStartY;
+        if (startY != null && (e.position.dy - startY).abs() > 8) {
+          _hideKeyboard();
+          _pointerStartY = null;
+        }
+      },
+      onPointerUp: (_) => _pointerStartY = null,
+      onPointerCancel: (_) => _pointerStartY = null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _hideKeyboard,
+        child: Scaffold(
+          backgroundColor: AppColors.midnightNavy,
+          body: AuthBackground(
+            child: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 24,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildHeader(textTheme),
+                        const SizedBox(height: 36),
+                        _buildTabSelector(textTheme),
+                        const SizedBox(height: 24),
+                        _buildLoginCard(textTheme),
+                        const SizedBox(height: 32),
+                        TextButton(
+                          onPressed: () {
+                            // TODO: Navigate to Guest Home / MainNavigator
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.pureWhite,
+                          ),
+                          child: const Text(
+                            'Continue as Guest to Browse Movies',
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Role-based access • Email verification required',
+                          textAlign: TextAlign.center,
+                          style: textTheme.bodySmall,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Role-based access • Email verification required',
-                      textAlign: TextAlign.center,
-                      style: textTheme.bodySmall,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -217,7 +247,7 @@ class _LoginScreenState extends State<LoginScreen> {
         color: AppColors.deepNavy.withValues(alpha: 0.86),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: AppColors.outlineVariant.withValues(alpha: 0.8),
+          color: const Color.fromARGB(204, 255, 255, 255),
           width: 1.2,
         ),
         boxShadow: [
