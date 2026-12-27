@@ -1,6 +1,7 @@
 import 'package:cinevo/features/authentication/screens/login_screen.dart';
 import 'package:cinevo/features/authentication/screens/splash_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:cinevo/core/theme/app_theme.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'firebase_options.dart';
@@ -21,7 +22,8 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.deepPurple)),
+      theme: AppTheme.darkTheme,
+      themeMode: ThemeMode.dark,
       home: SplashScreen(
         onFinished: () {
           navigatorKey.currentState?.pushReplacement(

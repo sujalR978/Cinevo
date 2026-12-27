@@ -12,13 +12,21 @@ class AppColors {
 
   static const Color electricViolet = Color(0xFF7C3AED);
   static const Color neonPurple = Color(0xFFA855F7);
+  static const Color brightPurple = Color(0xFF9333EA); // Gradient start
+  static const Color deepViolet = Color(0xFF6D28D9); // Icon box gradient end
   static const Color softLavender = Color(0xFFC4B5FD);
 
+  // Text & Neutral Hierarchy (matched to your LoginScreen screenshot)
   static const Color pureWhite = Color(0xFFF8FAFC);
-  static const Color mutedText = Color(0xFF94A3B8);
+  static const Color softWhite = Color(0xFFE2E8F0); // Labels & Forgot Password
+  static const Color lightSlate = Color(0xFFCBD5E1); // Unselected tab text
+  static const Color mutedText = Color(0xFF94A3B8); // Subtitles & icons
+  static const Color hintText = Color(0xFF64748B); // Input hints
+  static const Color borderSlate = Color(0xFF475569); // Unchecked checkbox
 
   // Dark Mode Borders & Containers
   static const Color outlineVariant = Color(0xFF2B3C6B);
+  static const Color cardBorderGlow = Color(0xFF3B4D80);
   static const Color secondaryContainer = Color(0xFF26335D);
   static const Color tertiaryContainer = Color(0xFF4C1D95);
 
@@ -42,4 +50,17 @@ class AppColors {
   // Neutrals
   static const Color black = Color(0xFF000000);
   static const Color transparent = Colors.transparent;
+
+  // Reusable CINEVO Gradients
+  static const LinearGradient primaryGradient = LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: [brightPurple, electricViolet],
+  );
+
+  static const LinearGradient iconBoxGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [brightPurple, deepViolet],
+  );
 }
