@@ -159,6 +159,22 @@ class _SplashScreenState extends State<SplashScreen> {
               ],
             ),
           ),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 48,
+            child: Center(
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: Color(0xFFA855F7), // Neon Purple
+                  backgroundColor: Color(0xFF172344), // Card Blue track
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
