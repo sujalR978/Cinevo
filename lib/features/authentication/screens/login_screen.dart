@@ -23,7 +23,6 @@ class _LoginScreenState extends State<LoginScreen> {
   int _selectedRole = 0;
 
   static const _tabs = ['Sign In', 'Register', 'Theatre App'];
-  static const _roles = ['Customer', 'Theatre Admin', 'Super Admin'];
 
   @override
   void dispose() {
@@ -140,9 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
           decoration: BoxDecoration(
             color: AppColors.deepNavy.withValues(alpha: 0.75),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: AppColors.outlineVariant.withValues(alpha: 0.8),
-            ),
+            border: Border.all(color: const Color.fromARGB(204, 255, 255, 255)),
           ),
           child: Text(
             'Cinema. Reimagined.',
@@ -163,9 +160,7 @@ class _LoginScreenState extends State<LoginScreen> {
       decoration: BoxDecoration(
         color: AppColors.deepNavy.withValues(alpha: 0.88),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: AppColors.outlineVariant.withValues(alpha: 0.8),
-        ),
+        border: Border.all(color: const Color.fromARGB(204, 255, 255, 255)),
       ),
       child: Row(
         children: List.generate(_tabs.length, (index) {
@@ -245,46 +240,6 @@ class _LoginScreenState extends State<LoginScreen> {
               style: textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),
-
-            // Role pills
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: List.generate(_roles.length, (index) {
-                final isSelected = _selectedRole == index;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedRole = index),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppColors.tertiaryContainer.withValues(alpha: 0.55)
-                          : AppColors.cardBlue.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: isSelected
-                            ? AppColors.neonPurple.withValues(alpha: 0.7)
-                            : AppColors.outlineVariant,
-                      ),
-                    ),
-                    child: Text(
-                      _roles[index],
-                      style: textTheme.labelSmall?.copyWith(
-                        fontSize: 11.5,
-                        color: isSelected
-                            ? AppColors.softLavender
-                            : AppColors.mutedText,
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
-
-            const SizedBox(height: 22),
 
             Text('Email Address', style: textTheme.labelLarge),
             const SizedBox(height: 8),
