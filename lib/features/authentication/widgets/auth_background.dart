@@ -13,7 +13,7 @@ class AuthBackground extends StatefulWidget {
     required this.child,
     this.videoOpacity = 0.55,
     this.overlayOpacity = 0.35,
-    this.loop = true,
+    this.loop = false,
   });
 
   @override
