@@ -1,7 +1,6 @@
 import 'package:cinevo/core/theme/app_colors.dart';
 import 'package:cinevo/features/authentication/screens/customer_register_screen.dart';
 import 'package:cinevo/features/authentication/screens/forgot_password_screen.dart';
-import 'package:cinevo/features/authentication/screens/reset_password_screen.dart';
 import 'package:cinevo/features/authentication/screens/theatre_register_screen.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:flutter/material.dart';
@@ -360,17 +359,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => SetNewPasswordScreen(
-                          email: 'aria.khanna@cinevo.app',
-                          onUpdatePassword: (newPassword) async {
-                            // Call your backend / Firebase password update here.
-                            return true;
-                          },
-                          onReturnToSignIn: () {
-                            Navigator.of(context)
-                                .popUntil((route) => route.isFirst);
-                          },
-                        ),
+                        builder: (context) => ForgotPasswordScreen(),
                       ),
                     );
                   },
