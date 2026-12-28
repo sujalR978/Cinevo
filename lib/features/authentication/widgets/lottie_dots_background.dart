@@ -5,11 +5,13 @@ import 'package:lottie/lottie.dart';
 class LottieDotsBackground extends StatelessWidget {
   final Widget child;
   final String assetPath;
+  final double dotsOpacity;
 
   const LottieDotsBackground({
     super.key,
     required this.child,
-    this.assetPath = 'assets/animations/dots_backgorund.json',
+    this.assetPath = 'assets/animations/dots_background.json', // or dots_backgorund.json if not renamed
+    this.dotsOpacity = 0.35, // Adjust between 0.0 and 1.0
   });
 
   @override
@@ -20,34 +22,37 @@ class LottieDotsBackground extends StatelessWidget {
         // 1. Base dark background
         const ColoredBox(color: AppColors.midnightNavy),
 
-        // 2. Subtle top violet glow
-        const DecoratedBox(
+        // 2. Subtle top violet glow (lower alpha here to dim the glow too)
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: RadialGradient(
-              center: Alignment(0, -0.85),
+              center: const Alignment(0, -0.85),
               radius: 1.1,
               colors: [
-                Color(0x337C3AED), // Keep or use AppColors.electricViolet.withValues(alpha: 0.2)
+                AppColors.electricViolet.withValues(alpha: 0.12),
                 AppColors.transparent,
               ],
             ),
           ),
         ),
 
-        // 3. Looping Lottie dots (ignores taps, isolated repaint layer)
+        // 3. Looping Lottie dots with reduced opacity
         Positioned.fill(
           child: IgnorePointer(
             child: RepaintBoundary(
-              child: Lottie.asset(
-                assetPath,
-                fit: BoxFit.cover,
-                repeat: true,
-                animate: true,
-                frameRate: FrameRate.max,
-                errorBuilder: (context, error, stackTrace) {
-                  debugPrint('Lottie load error ($assetPath): $error');
-                  return const SizedBox.shrink();
-                },
+              child: Opacity(
+                opacity: dotsOpacity,
+                child: Lottie.asset(
+                  assetPath,
+                  fit: BoxFit.cover,
+                  repeat: true,
+                  animate: true,
+                  frameRate: FrameRate.max,
+                  errorBuilder: (context, error, stackTrace) {
+                    debugPrint('Lottie load error ($assetPath): $error');
+                    return const SizedBox.shrink();
+                  },
+                ),
               ),
             ),
           ),
