@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cinevo/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -22,12 +24,16 @@ class AuthBackground extends StatefulWidget {
 
 class _AuthBackgroundState extends State<AuthBackground> {
   VideoPlayerController? _videoController;
+  Timer? _initDelayTimer;
   bool _isVideoReady = false;
 
   @override
   void initState() {
     super.initState();
-    _initializeVideo();
+    // Wait until the route transition finishes so the transition stays smooth.
+    _initDelayTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _initializeVideo();
+    });
   }
 
   @override
@@ -82,6 +88,7 @@ class _AuthBackgroundState extends State<AuthBackground> {
 
   @override
   void dispose() {
+    _initDelayTimer?.cancel();
     _videoController?.removeListener(_handleVideoEnd);
     _videoController?.dispose();
     super.dispose();
@@ -93,42 +100,49 @@ class _AuthBackgroundState extends State<AuthBackground> {
     final hasValidSize =
         _isVideoReady && controller != null && controller.value.size.width > 0;
 
+    // Exact visual equivalent of Opacity(videoOpacity) + overlayOpacity,
+    // without forcing a full-screen GPU saveLayer every frame.
+    final effectiveOverlayAlpha =
+        (1.0 - widget.videoOpacity * (1.0 - widget.overlayOpacity)).clamp(
+          0.0,
+          1.0,
+        );
+
     return Stack(
       fit: StackFit.expand,
       children: [
         const ColoredBox(color: AppColors.midnightNavy),
 
         if (hasValidSize)
-          SizedBox.expand(
-            child: Opacity(
-              opacity: widget.videoOpacity,
-              child: FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(
-                  width: controller.value.size.width,
-                  height: controller.value.size.height,
-                  child: VideoPlayer(controller),
-                ),
+          RepaintBoundary(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: controller.value.size.width,
+                height: controller.value.size.height,
+                child: VideoPlayer(controller),
               ),
             ),
           ),
 
-        Container(
+        ColoredBox(
           color: AppColors.midnightNavy.withValues(
-            alpha: widget.overlayOpacity,
+            alpha: effectiveOverlayAlpha,
           ),
         ),
 
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0, -0.78),
-                radius: 0.75,
-                colors: [
-                  AppColors.electricViolet.withValues(alpha: 0.22),
-                  AppColors.transparent,
-                ],
+        const Positioned.fill(
+          child: RepaintBoundary(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0, -0.78),
+                  radius: 0.75,
+                  colors: [
+                    Color(0x387C3AED), // electricViolet at 0.22 alpha
+                    AppColors.transparent,
+                  ],
+                ),
               ),
             ),
           ),

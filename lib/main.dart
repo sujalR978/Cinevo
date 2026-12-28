@@ -24,12 +24,17 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       themeMode: ThemeMode.dark,
-      home: SplashScreen(
-        onFinished: () {
-          navigatorKey.currentState?.pushReplacement(
-            MaterialPageRoute(builder: (_) => const LoginScreen()),
-          );
-        },
+      home: Builder(
+        builder: (navContext) => SplashScreen(
+          onFinished: () {
+            Navigator.of(navContext).pushReplacement(
+              PageRouteBuilder(
+                transitionDuration: const Duration(milliseconds: 300),
+                pageBuilder: (_, __, ___) => const LoginScreen(),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
