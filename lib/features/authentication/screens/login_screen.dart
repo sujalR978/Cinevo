@@ -1,4 +1,9 @@
 import 'package:cinevo/core/theme/app_colors.dart';
+import 'package:cinevo/features/authentication/screens/customer_register_screen.dart';
+import 'package:cinevo/features/authentication/screens/forgot_password_screen.dart';
+import 'package:cinevo/features/authentication/screens/reset_password_screen.dart';
+import 'package:cinevo/features/authentication/screens/theatre_register_screen.dart';
+import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:flutter/material.dart';
 
 import '../widgets/auth_background.dart';
@@ -39,11 +44,12 @@ class _LoginScreenState extends State<LoginScreen> {
     if (index == _selectedTab) return;
     setState(() => _selectedTab = index);
 
-    if (index == 1) {
-      // TODO: Navigator.push to CustomerRegisterScreen
-    } else if (index == 2) {
-      // TODO: Navigator.push to TheatreRegisterScreen
-    }
+    if (_selectedTab == 0)
+      return;
+    else if (_selectedTab == 1)
+      const CreateAccountCard();
+    else
+      const PartnerTheatreCard();
   }
 
   Future<void> _handleSignIn() async {
@@ -100,7 +106,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 36),
                         _buildTabSelector(textTheme),
                         const SizedBox(height: 24),
-                        _buildLoginCard(textTheme),
+                        if (_selectedTab == 0)
+                          _buildLoginCard(textTheme)
+                        else if (_selectedTab == 1)
+                          const CreateAccountCard()
+                        else
+                          const PartnerTheatreCard(),
                         const SizedBox(height: 32),
                         TextButton(
                           onPressed: () {
@@ -273,18 +284,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
             Text('Email Address', style: textTheme.labelLarge),
             const SizedBox(height: 8),
-            TextFormField(
+            CinevoTextField(
               controller: _emailController,
+              hintText: 'you@cinevo.app',
+              prefixIcon: Icons.mail_outline_rounded,
               keyboardType: TextInputType.emailAddress,
-              style: textTheme.bodyLarge,
-              decoration: const InputDecoration(
-                hintText: 'you@cinevo.app',
-                prefixIcon: Icon(
-                  Icons.mail_outline_rounded,
-                  color: AppColors.neonPurple,
-                  size: 20,
-                ),
-              ),
+              textInputAction: TextInputAction.next,
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return 'Please enter your email';
@@ -300,28 +305,22 @@ class _LoginScreenState extends State<LoginScreen> {
 
             Text('Password', style: textTheme.labelLarge),
             const SizedBox(height: 8),
-            TextFormField(
+            CinevoTextField(
               controller: _passwordController,
+              hintText: '••••••••••••',
+              prefixIcon: Icons.lock_outline_rounded,
               obscureText: _obscurePassword,
-              style: textTheme.bodyLarge,
-              decoration: InputDecoration(
-                hintText: '••••••••••••',
-                prefixIcon: const Icon(
-                  Icons.lock_outline_rounded,
-                  color: AppColors.neonPurple,
+              textInputAction: TextInputAction.done,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
                   size: 20,
                 ),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: 20,
-                  ),
-                  onPressed: () {
-                    setState(() => _obscurePassword = !_obscurePassword);
-                  },
-                ),
+                onPressed: () {
+                  setState(() => _obscurePassword = !_obscurePassword);
+                },
               ),
               validator: (value) {
                 if (value == null || value.isEmpty) {
@@ -359,7 +358,21 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Spacer(),
                 TextButton(
                   onPressed: () {
-                    // TODO: Navigator.push to ForgotPasswordScreen
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SetNewPasswordScreen(
+                          email: 'aria.khanna@cinevo.app',
+                          onUpdatePassword: (newPassword) async {
+                            // Call your backend / Firebase password update here.
+                            return true;
+                          },
+                          onReturnToSignIn: () {
+                            Navigator.of(context)
+                                .popUntil((route) => route.isFirst);
+                          },
+                        ),
+                      ),
+                    );
                   },
                   style: TextButton.styleFrom(
                     padding: EdgeInsets.zero,
