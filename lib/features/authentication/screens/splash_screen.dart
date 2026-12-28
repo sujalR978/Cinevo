@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cinevo/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
@@ -13,7 +14,7 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  late VideoPlayerController _videoController;
+  VideoPlayerController? _videoController;
 
   Timer? _splashTimer;
   bool _isVideoReady = false;
@@ -22,7 +23,6 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-
     _initializeVideo();
 
     // Navigate after 5 seconds.
@@ -30,70 +30,71 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _initializeVideo() async {
-    _videoController = VideoPlayerController.asset(
+    final controller = VideoPlayerController.asset(
       'assets/videos/cinevo_splash.mp4',
     );
+    _videoController = controller;
 
     try {
-      await _videoController.initialize();
-
+      await controller.initialize();
       if (!mounted) return;
 
-      await _videoController.setLooping(true);
-      await _videoController.setVolume(0);
+      await controller.setLooping(true);
+      await controller.setVolume(0);
 
-      setState(() {
-        _isVideoReady = true;
-      });
-
-      await _videoController.play();
+      setState(() => _isVideoReady = true);
+      await controller.play();
     } catch (e) {
       debugPrint('Splash video error: $e');
       // The timer still navigates if video loading fails.
     }
   }
 
-  void _finishSplash() {
+  Future<void> _finishSplash() async {
     if (_hasNavigated || !mounted) return;
-
     _hasNavigated = true;
+
+    if (_isVideoReady) {
+      await _videoController?.pause();
+    }
+
+    if (!mounted) return;
     widget.onFinished();
   }
 
   @override
   void dispose() {
     _splashTimer?.cancel();
-
-    if (_isVideoReady) {
-      _videoController.dispose();
-    }
-
+    _videoController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = _videoController;
+    final hasValidSize =
+        _isVideoReady && controller != null && controller.value.size.width > 0;
+
     return Scaffold(
-      backgroundColor: const Color(0xFF080D1F),
+      backgroundColor: AppColors.midnightNavy,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Background video with reduced opacity.
-          if (_isVideoReady)
-            Opacity(
-              opacity: 0.30,
+          // Background video without Opacity saveLayer.
+          if (hasValidSize)
+            RepaintBoundary(
               child: FittedBox(
                 fit: BoxFit.cover,
                 child: SizedBox(
-                  width: _videoController.value.size.width,
-                  height: _videoController.value.size.height,
-                  child: VideoPlayer(_videoController),
+                  width: controller.value.size.width,
+                  height: controller.value.size.height,
+                  child: VideoPlayer(controller),
                 ),
               ),
             ),
 
-          // Dark navy overlay.
-          Container(color: const Color(0xFF080D1F).withValues(alpha: 0.35)),
+          // Equivalent dark navy overlay (0.30 video opacity + 0.35 overlay).
+          ColoredBox(color: AppColors.midnightNavy.withValues(alpha: 0.805)),
 
           // App logo, title, and tagline.
           Center(
@@ -108,7 +109,7 @@ class _SplashScreenState extends State<SplashScreen> {
                     borderRadius: BorderRadius.circular(24),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFA855F7).withValues(alpha: 0.45),
+                        color: AppColors.neonPurple.withValues(alpha: 0.45),
                         blurRadius: 32,
                         spreadRadius: 2,
                       ),
@@ -120,11 +121,11 @@ class _SplashScreenState extends State<SplashScreen> {
                       'assets/images/cinevo_logo.png',
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
-                        color: const Color(0xFF172344),
+                        color: AppColors.cardBlue,
                         child: const Icon(
                           Icons.movie_creation_outlined,
                           size: 48,
-                          color: Color(0xFFA855F7),
+                          color: AppColors.neonPurple,
                         ),
                       ),
                     ),
@@ -140,8 +141,10 @@ class _SplashScreenState extends State<SplashScreen> {
                     fontSize: 42,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 7,
-                    color: Color(0xFFF8FAFC),
-                    shadows: [Shadow(color: Color(0xFFA855F7), blurRadius: 25)],
+                    color: AppColors.pureWhite,
+                    shadows: [
+                      Shadow(color: AppColors.neonPurple, blurRadius: 25),
+                    ],
                   ),
                 ),
 
@@ -153,12 +156,13 @@ class _SplashScreenState extends State<SplashScreen> {
                   style: TextStyle(
                     fontSize: 11,
                     letterSpacing: 3,
-                    color: Color(0xFFC4B5FD),
+                    color: AppColors.softLavender,
                   ),
                 ),
               ],
             ),
           ),
+
           const Positioned(
             left: 0,
             right: 0,
@@ -169,8 +173,8 @@ class _SplashScreenState extends State<SplashScreen> {
                 height: 28,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
-                  color: Color(0xFFA855F7), // Neon Purple
-                  backgroundColor: Color(0xFF172344), // Card Blue track
+                  color: AppColors.neonPurple,
+                  backgroundColor: AppColors.cardBlue,
                 ),
               ),
             ),
