@@ -209,3 +209,105 @@ class _CreateAccountCardState extends State<CreateAccountCard> {
                   _agreeToTerms = !_agreeToTerms;
                   if (_agreeToTerms) _showTermsError = false;
                 });
+              },
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: Checkbox(
+                      value: _agreeToTerms,
+                      onChanged: (val) {
+                        setState(() {
+                          _agreeToTerms = val ?? false;
+                          if (_agreeToTerms) _showTermsError = false;
+                        });
+                      },
+                      activeColor: AppColors.neonPurple,
+                      checkColor: AppColors.pureWhite,
+                      side: BorderSide(
+                        color: _showTermsError
+                            ? AppColors.errorDark
+                            : AppColors.borderSlate,
+                        width: 1.4,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'I agree to CINEVO Terms & Privacy Policy.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.mutedText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            if (_showTermsError) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'Please accept the Terms & Privacy Policy to continue',
+                style: TextStyle(color: AppColors.errorDark, fontSize: 12),
+              ),
+            ],
+
+            const SizedBox(height: 22),
+
+            // Submit Button
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: AppColors.primaryGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.neonPurple.withValues(alpha: 0.45),
+                      blurRadius: 18,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: ElevatedButton(
+                  onPressed: _isLoading ? null : _handleCreateAccount,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.transparent,
+                    shadowColor: AppColors.transparent,
+                    foregroundColor: AppColors.pureWhite,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  child: _isLoading
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: AppColors.pureWhite,
+                          ),
+                        )
+                      : Text(
+                          'Create Customer Account',
+                          style: textTheme.labelLarge?.copyWith(
+                            color: AppColors.pureWhite,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
