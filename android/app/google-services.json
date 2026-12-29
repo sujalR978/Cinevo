@@ -12,7 +12,20 @@
           "package_name": "com.example.cinevo"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1048989331968-7addpgs2b80snnhoges2l2p5qq6pkho0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.cinevo",
+            "certificate_hash": "a9f4357e39f475a059bbc40d07a6c3decd99efa2"
+          }
+        },
+        {
+          "client_id": "1048989331968-00q4npq06m49pfv6g5kju5v15tio6vis.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCDJ_puFusbUoD6ZzwusdbHONXpz6gdEI0"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1048989331968-00q4npq06m49pfv6g5kju5v15tio6vis.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "1048989331968-4o01q3e1u9t6l42urpthvl4vit2nufc3.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.cinevo"
+              }
+            }
+          ]
         }
       }
     }
