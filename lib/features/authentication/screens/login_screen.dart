@@ -1,9 +1,14 @@
 import 'package:cinevo/core/theme/app_colors.dart';
+import 'package:cinevo/features/authentication/models/user_model.dart';
+import 'package:cinevo/features/authentication/models/user_role.dart';
+import 'package:cinevo/features/authentication/providers/auth_provider.dart';
 import 'package:cinevo/features/authentication/screens/customer_register_screen.dart';
+import 'package:cinevo/features/authentication/screens/email_verification_screen.dart';
 import 'package:cinevo/features/authentication/screens/forgot_password_screen.dart';
 import 'package:cinevo/features/authentication/screens/theatre_register_screen.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../widgets/auth_background.dart';
 
@@ -42,13 +47,79 @@ class _LoginScreenState extends State<LoginScreen> {
   void _onTabTapped(int index) {
     if (index == _selectedTab) return;
     setState(() => _selectedTab = index);
+  }
 
-    if (_selectedTab == 0)
+  void _showSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: isError
+            ? AppColors.errorContainerDark
+            : AppColors.success,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        content: Text(
+          message,
+          style: TextStyle(
+            color: isError
+                ? AppColors.onErrorContainerDark
+                : AppColors.onSuccess,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Centralized routing based on emailVerified, role, and theatre status.
+  void _routeUser(UserModel user) {
+    if (!user.emailVerified) {
+      final authProvider = context.read<AuthProvider>();
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => VerifyEmailScreen(
+            email: user.email,
+            onResendEmail: authProvider.resendVerificationEmail,
+            onCheckVerification: () async {
+              final verified = await authProvider.refreshEmailVerification();
+              if (verified && mounted && authProvider.currentUser != null) {
+                Navigator.of(context).pop();
+                _routeUser(authProvider.currentUser!);
+              }
+              return verified;
+            },
+            onUseDifferentEmail: () async {
+              await authProvider.signOut();
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        ),
+      );
       return;
-    else if (_selectedTab == 1)
-      const CreateAccountCard();
-    else
-      const PartnerTheatreCard();
+    }
+
+    switch (user.role) {
+      case UserRole.customer:
+        // TODO: Replace with Navigator.pushReplacement to Customer Home screen
+        _showSnackBar('Welcome back, ${user.fullName}!');
+        break;
+
+      case UserRole.theatreAdmin:
+        if (user.approvalStatus == TheatreApplicationStatus.approved) {
+          // TODO: Replace with Navigator.pushReplacement to Theatre Admin Dashboard
+          _showSnackBar('Theatre Admin Dashboard (${user.fullName})');
+        } else {
+          // TODO: Navigate to PendingApprovalScreen in pending_approval_screen.dart
+          _showSnackBar(
+            'Application status: ${user.approvalStatus?.value ?? 'pending'}',
+          );
+        }
+        break;
+
+      case UserRole.superAdmin:
+        // TODO: Replace with Navigator.pushReplacement to Super Admin Panel
+        _showSnackBar('Super Admin Panel (${user.fullName})');
+        break;
+    }
   }
 
   Future<void> _handleSignIn() async {
@@ -56,10 +127,91 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _isLoading = true);
     try {
-      // TODO: Connect with AuthProvider / FirebaseAuth
-      await Future.delayed(const Duration(seconds: 1));
+      final authProvider = context.read<AuthProvider>();
+      final ok = await authProvider.signIn(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+
+      if (!mounted) return;
+      if (ok && authProvider.currentUser != null) {
+        _routeUser(authProvider.currentUser!);
+      } else {
+        _showSnackBar(
+          authProvider.errorMessage ?? 'Sign in failed.',
+          isError: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handleCustomerRegister({
+    required String fullName,
+    required String email,
+    required String phone,
+    required String password,
+  }) async {
+    final authProvider = context.read<AuthProvider>();
+    final ok = await authProvider.registerCustomer(
+      fullName: fullName,
+      email: email,
+      phone: phone,
+      password: password,
+    );
+
+    if (!mounted) return;
+    if (ok && authProvider.currentUser != null) {
+      _showSnackBar('Account created! Please verify your email.');
+      _routeUser(authProvider.currentUser!);
+    } else {
+      _showSnackBar(
+        authProvider.errorMessage ?? 'Registration failed.',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _handleTheatreRegister({
+    required String ownerName,
+    required String businessEmail,
+    required String ownerMobile,
+    required String password,
+    required String theatreName,
+    required String theatreContact,
+    required String address,
+    required String city,
+    required String state,
+    required String pinCode,
+    required int auditoriums,
+    required String gstin,
+  }) async {
+    final authProvider = context.read<AuthProvider>();
+    final ok = await authProvider.registerTheatrePartner(
+      ownerName: ownerName,
+      businessEmail: businessEmail,
+      ownerPhone: ownerMobile,
+      password: password,
+      theatreName: theatreName,
+      theatrePhone: theatreContact,
+      address: address,
+      city: city,
+      state: state,
+      pinCode: pinCode,
+      auditoriums: auditoriums,
+      gstin: gstin,
+    );
+
+    if (!mounted) return;
+    if (ok && authProvider.currentUser != null) {
+      _showSnackBar('Application submitted! Please verify your email.');
+      _routeUser(authProvider.currentUser!);
+    } else {
+      _showSnackBar(
+        authProvider.errorMessage ?? 'Application submission failed.',
+        isError: true,
+      );
     }
   }
 
@@ -108,9 +260,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         if (_selectedTab == 0)
                           _buildLoginCard(textTheme)
                         else if (_selectedTab == 1)
-                          const CreateAccountCard()
+                          CreateAccountCard(onSubmit: _handleCustomerRegister)
                         else
-                          const PartnerTheatreCard(),
+                          PartnerTheatreCard(onSubmit: _handleTheatreRegister),
                         const SizedBox(height: 32),
                         TextButton(
                           onPressed: () {
