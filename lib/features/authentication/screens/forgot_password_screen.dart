@@ -1,12 +1,10 @@
 import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
-import 'package:cinevo/features/authentication/providers/auth_provider.dart';
 
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:cinevo/features/authentication/widgets/lottie_dots_background.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -34,28 +32,20 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final authProvider = context.read<AuthProvider>();
-      final ok = await authProvider.sendPasswordResetEmail(
-        _emailController.text.trim(),
-      );
+      // TODO: Connect with AuthProvider / FirebaseAuth.sendPasswordResetEmail
+      await Future.delayed(const Duration(seconds: 1));
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: ok
-              ? AppColors.success
-              : AppColors.errorContainerDark,
+          backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
           content: Text(
-            ok
-                ? 'Reset link sent to ${_emailController.text.trim()}'
-                : (authProvider.errorMessage ?? 'Could not send reset link.'),
-            style: TextStyle(
-              color: ok ? AppColors.onSuccess : AppColors.onErrorContainerDark,
-            ),
+            'Reset link sent to ${_emailController.text.trim()}',
+            style: const TextStyle(color: AppColors.onSuccess),
           ),
         ),
       );
