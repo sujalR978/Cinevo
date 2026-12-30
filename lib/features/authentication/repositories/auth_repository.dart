@@ -118,4 +118,64 @@ class AuthRepository {
 
     return (user: userModel, application: application);
   }
+
+  Future<({UserModel user, TheatreApplicationModel? application})> signIn({
+    required String email,
+    required String password,
+  }) async {
+    final credential = await _authService.signInWithEmail(
+      email: email,
+      password: password,
+    );
+    final firebaseUser = credential.user;
+    if (firebaseUser == null) {
+      throw Exception('Sign-in failed. Please try again.');
+    }
+
+    await firebaseUser.reload();
+    final isVerified = _authService.currentUser?.emailVerified ?? false;
+
+    var userModel = await _roleService.getUserById(firebaseUser.uid);
+    if (userModel == null) {
+      throw Exception('Account profile not found in database.');
+    }
+
+    // Sync emailVerified flag to Firestore once the user clicks the link
+    if (isVerified && !userModel.emailVerified) {
+      await _roleService.markEmailVerified(firebaseUser.uid);
+      userModel = userModel.copyWith(emailVerified: true);
+    }
+
+    TheatreApplicationModel? application;
+    if (userModel.applicationId != null) {
+      application = await _roleService.getTheatreApplication(
+        userModel.applicationId!,
+      );
+      if (application != null) {
+        userModel = userModel.copyWith(approvalStatus: application.status);
+      }
+    }
+
+    return (user: userModel, application: application);
+  }
+
+  Future<bool> refreshEmailVerification() async {
+    final verified = await _emailVerificationService.checkEmailVerified();
+    final uid = _authService.currentUser?.uid;
+    if (verified && uid != null) {
+      await _roleService.markEmailVerified(uid);
+    }
+    return verified;
+  }
+
+  Future<void> resendVerificationEmail() =>
+      _emailVerificationService.sendVerificationEmail();
+
+  Future<void> sendPasswordResetEmail(String email) =>
+      _authService.sendPasswordResetEmail(email);
+
+  Future<void> updatePassword(String newPassword) =>
+      _authService.updatePassword(newPassword);
+
+  Future<void> signOut() => _authService.signOut();
 }
