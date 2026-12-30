@@ -43,10 +43,16 @@ class AuthProvider extends ChangeNotifier {
       _currentApplication = null;
       return true;
     } on FirebaseAuthException catch (e) {
+      debugPrint('REGISTER AUTH ERROR [${e.code}]: ${e.message}');
       _errorMessage = AuthService.mapAuthError(e);
       return false;
+    } on FirebaseException catch (e) {
+      debugPrint('REGISTER FIRESTORE ERROR [${e.code}]: ${e.message}');
+      _errorMessage = 'Firestore (${e.code}): ${e.message}';
+      return false;
     } catch (e) {
-      _errorMessage = 'Registration failed. Please try again.';
+      debugPrint('REGISTER ERROR: $e');
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
       return false;
     } finally {
       _setLoading(false);
