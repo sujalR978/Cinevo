@@ -163,8 +163,31 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!mounted) return;
     if (ok && authProvider.currentUser != null) {
-      _showSnackBar('Account created! Please verify your email.');
-      _routeUser(authProvider.currentUser!);
+      final user = authProvider.currentUser!;
+      _showSnackBar('Account created! Verification link sent to ${user.email}');
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => VerifyEmailScreen(
+            email: user.email,
+            onResendEmail: authProvider.resendVerificationEmail,
+            onCheckVerification: () async {
+              final verified = await authProvider.refreshEmailVerification();
+              if (verified && mounted && authProvider.currentUser != null) {
+                _routeUser(authProvider.currentUser!);
+              }
+              return verified;
+            },
+            onUseDifferentEmail: () async {
+              await authProvider.signOut();
+              if (mounted) {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                );
+              }
+            },
+          ),
+        ),
+      );
     } else {
       _showSnackBar(
         authProvider.errorMessage ?? 'Registration failed.',
