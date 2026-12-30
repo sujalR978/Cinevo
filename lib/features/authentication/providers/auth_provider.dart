@@ -102,4 +102,81 @@ class AuthProvider extends ChangeNotifier {
     if (value) _errorMessage = null;
     notifyListeners();
   }
+
+  Future<bool> signIn({required String email, required String password}) async {
+    _setLoading(true);
+    try {
+      final result = await _repository.signIn(email: email, password: password);
+      _currentUser = result.user;
+      _currentApplication = result.application;
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _errorMessage = AuthService.mapAuthError(e);
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      return false;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  Future<bool> refreshEmailVerification() async {
+    try {
+      final verified = await _repository.refreshEmailVerification();
+      if (verified && _currentUser != null) {
+        _currentUser = _currentUser!.copyWith(emailVerified: true);
+        notifyListeners();
+      }
+      return verified;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> resendVerificationEmail() async {
+    try {
+      await _repository.resendVerificationEmail();
+    } on FirebaseAuthException catch (e) {
+      _errorMessage = AuthService.mapAuthError(e);
+      notifyListeners();
+    }
+  }
+
+  Future<bool> sendPasswordResetEmail(String email) async {
+    _setLoading(true);
+    try {
+      await _repository.sendPasswordResetEmail(email);
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _errorMessage = AuthService.mapAuthError(e);
+      return false;
+    } catch (_) {
+      _errorMessage = 'Could not send reset email. Please try again.';
+      return false;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  Future<bool> updatePassword(String newPassword) async {
+    _setLoading(true);
+    try {
+      await _repository.updatePassword(newPassword);
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _errorMessage = AuthService.mapAuthError(e);
+      return false;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  Future<void> signOut() async {
+    await _repository.signOut();
+    _currentUser = null;
+    _currentApplication = null;
+    _errorMessage = null;
+    notifyListeners();
+  }
 }
