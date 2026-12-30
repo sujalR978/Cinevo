@@ -61,4 +61,11 @@ class RoleService {
     if (!doc.exists || doc.data() == null) return null;
     return TheatreApplicationModel.fromMap(doc.data()!);
   }
+
+  Future<void> markEmailVerified(String uid) async {
+    await _firestore.collection(usersCollection).doc(uid).update({
+      'emailVerified': true,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
 }
