@@ -1,15 +1,23 @@
+import 'dart:ui';
+
 import 'package:cinevo/core/theme/app_colors.dart';
 import 'package:cinevo/features/authentication/screens/email_verification_screen.dart';
 import 'package:cinevo/features/authentication/services/auth_service.dart';
+import 'package:cinevo/features/authentication/services/email_verification_service.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_loader_registration.dart';
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
 class CustomerRegisterScreen extends StatefulWidget {
+  final ValueChanged<bool>? onLoadingChanged;
   final VoidCallback? onSwitchToSignIn;
 
-  const CustomerRegisterScreen({super.key, this.onSwitchToSignIn});
+  const CustomerRegisterScreen({
+    super.key,
+    this.onSwitchToSignIn,
+    this.onLoadingChanged,
+  });
 
   @override
   State<CustomerRegisterScreen> createState() => _CustomerRegisterScreenState();
@@ -40,6 +48,29 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
     super.dispose();
   }
 
+  /// Shows a low-visibility glassmorphic popup dialog playing the Mail Sent Lottie once.
+  Future<void> _showMailSentDialog(String email) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (dialogContext) => _MailSentGlassDialog(
+        email: email,
+        onFinished: () {
+          if (Navigator.of(dialogContext).canPop()) {
+            Navigator.of(dialogContext).pop();
+          }
+        },
+      ),
+    );
+  }
+
+  void _setLoading(bool value) {
+    if (!mounted) return;
+    setState(() => _isLoading = value);
+    widget.onLoadingChanged?.call(value);
+  }
+
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -48,7 +79,7 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
       return;
     }
 
-    setState(() => _isLoading = true);
+    _setLoading(true);
 
     try {
       final user = await _authService.registerCustomer(
@@ -58,37 +89,46 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
         password: _passwordController.text,
       );
 
-      if (!mounted) return;
-      _showSnackBar(
-        'Account created! Please verify your email.',
-        isError: false,
+      final otpService = EmailVerificationService();
+
+      // Send the 6-digit OTP right after creating the user in Firestore
+      await otpService.sendOtp(
+        uid: user.uid,
+        email: user.email,
+        fullName: user.fullName,
       );
 
+      if (!mounted) return;
+      _setLoading(false);
+
+      // Play the low-visibility glassmorphic Lottie animation dialog ONCE
+      await _showMailSentDialog(user.email);
+
+      if (!mounted) return;
+
+      // After animation finishes, navigate to VerifyEmailScreen
+      // (The success SnackBar will now appear on VerifyEmailScreen!)
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (verifyContext) => VerifyEmailScreen(
             email: user.email,
-            onCheckVerification: () async {
-              final currentUser = FirebaseAuth.instance.currentUser;
-              if (currentUser == null) return false;
-              await currentUser.reload();
-              final refreshed = FirebaseAuth.instance.currentUser;
-              if (refreshed != null && refreshed.emailVerified) {
-                await FirebaseFirestore.instance
-                    .collection('users')
-                    .doc(refreshed.uid)
-                    .update({'emailVerified': true});
-                return true;
-              }
-              return false;
+            initialMessage:
+                'Account created! Enter the 6-digit code sent to your email.',
+            onVerifyCode: (code) async {
+              return await otpService.verifyOtp(
+                uid: user.uid,
+                enteredCode: code,
+              );
             },
             onResendEmail: () async {
-              await FirebaseAuth.instance.currentUser?.sendEmailVerification();
+              await otpService.sendOtp(
+                uid: user.uid,
+                email: user.email,
+                fullName: user.fullName,
+              );
             },
-            onUseDifferentEmail: () {
-              Navigator.of(verifyContext).pop();
-            },
+            onUseDifferentEmail: () => Navigator.of(verifyContext).pop(),
           ),
         ),
       );
@@ -96,18 +136,65 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
       if (!mounted) return;
       _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      _setLoading(false);
     }
   }
 
   void _showSnackBar(String message, {bool isError = true}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.errorDark : AppColors.neonPurple,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          duration: const Duration(seconds: 3),
+          content: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: isError
+                  ? AppColors.errorDark.withValues(alpha: 0.92)
+                  : AppColors.neonPurple.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AppColors.pureWhite.withValues(alpha: 0.25),
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (isError ? AppColors.errorDark : AppColors.neonPurple)
+                      .withValues(alpha: 0.35),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isError
+                      ? Icons.error_outline_rounded
+                      : Icons.check_circle_outline_rounded,
+                  color: AppColors.pureWhite,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: const TextStyle(
+                      color: AppColors.pureWhite,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
   }
 
   @override
@@ -343,14 +430,7 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                     shadowColor: AppColors.transparent,
                   ),
                   child: _isLoading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: AppColors.pureWhite,
-                          ),
-                        )
+                      ? const CinevoLoaderRegistration(size: 46)
                       : const Text('Create Account'),
                 ),
               ),
@@ -376,6 +456,100 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Low-visibility glassmorphic popup dialog playing the Mail Sent Lottie once.
+class _MailSentGlassDialog extends StatefulWidget {
+  final String email;
+  final VoidCallback onFinished;
+
+  const _MailSentGlassDialog({required this.email, required this.onFinished});
+
+  @override
+  State<_MailSentGlassDialog> createState() => _MailSentGlassDialogState();
+}
+
+class _MailSentGlassDialogState extends State<_MailSentGlassDialog>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this);
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        widget.onFinished();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, minHeight: 360),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(22, 32, 22, 28),
+              decoration: BoxDecoration(
+                color: AppColors.cardBlue.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: AppColors.cardBorderGlow.withValues(alpha: 0.25),
+                  width: 1,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    height: 210,
+                    width: 210,
+                    child: Lottie.asset(
+                      'assets/animations/mail_sent.json',
+                      controller: _controller,
+                      repeat: false,
+                      fit: BoxFit.contain,
+                      onLoaded: (composition) {
+                        _controller
+                          ..duration = composition.duration
+                          ..forward();
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Verification Code Sent!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.pureWhite,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
