@@ -430,7 +430,7 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                     shadowColor: AppColors.transparent,
                   ),
                   child: _isLoading
-                      ? const CinevoLoaderRegistration(size: 46)
+                      ? const CinevoLoaderRegistration(size: 50)
                       : const Text('Create Account'),
                 ),
               ),
