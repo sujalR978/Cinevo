@@ -1,9 +1,20 @@
+import 'dart:ui';
+
 import 'package:cinevo/core/theme/app_colors.dart';
+import 'package:cinevo/features/admin/admin_homescreen.dart';
+
 import 'package:cinevo/features/authentication/screens/customer_register_screen.dart';
 import 'package:cinevo/features/authentication/screens/forgot_password_screen.dart';
+import 'package:cinevo/features/authentication/screens/pending_approval_screen.dart';
 import 'package:cinevo/features/authentication/screens/theatre_register_screen.dart';
+import 'package:cinevo/features/authentication/services/auth_service.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_loader.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_loader_registration.dart';
+import 'package:cinevo/features/super%20admin/super_admin_homescreen.dart';
+import 'package:cinevo/features/user/user_homescreen.dart';
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
 import '../widgets/auth_background.dart';
 
@@ -14,14 +25,18 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  final AuthService _authService = AuthService();
+
   bool _obscurePassword = true;
   bool _rememberSession = true;
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
   bool _isChildLoading = false;
 
   int _selectedTab = 0;
@@ -31,7 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   static const _tabs = ['Sign In', 'Register', 'Theatre App'];
 
-  bool get _isAnyLoading => _isLoading || _isChildLoading;
+  bool get _isAnyLoading => _isLoading || _isGoogleLoading || _isChildLoading;
 
   @override
   void dispose() {
@@ -52,24 +67,268 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isChildLoading = isLoading);
   }
 
-  Future<void> _handleSignIn() async {
+  void _showSnackBar(String message, {bool isError = true}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          duration: const Duration(seconds: 3),
+          content: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: isError
+                  ? AppColors.errorDark.withValues(alpha: 0.92)
+                  : AppColors.neonPurple.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AppColors.pureWhite.withValues(alpha: 0.25),
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (isError ? AppColors.errorDark : AppColors.neonPurple)
+                      .withValues(alpha: 0.35),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isError
+                      ? Icons.error_outline_rounded
+                      : Icons.check_circle_outline_rounded,
+                  color: AppColors.pureWhite,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: const TextStyle(
+                      color: AppColors.pureWhite,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+  }
+
+  /// Plays Sign In Success Lottie animation inline once (no separate widget file).
+  Future<void> _showSignInSuccessDialog(String message) async {
+    if (!mounted) return;
+    final animController = AnimationController(vsync: this);
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.50),
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+                decoration: BoxDecoration(
+                  color: AppColors.cardBlue.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: AppColors.cardBorderGlow.withValues(alpha: 0.35),
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: 190,
+                      width: 190,
+                      child: Lottie.asset(
+                        'assets/animations/sign_in_success.json',
+                        controller: animController,
+                        repeat: false,
+                        fit: BoxFit.contain,
+                        onLoaded: (composition) {
+                          animController
+                            ..duration = composition.duration
+                            ..forward().whenComplete(() {
+                              if (Navigator.of(dialogContext).canPop()) {
+                                Navigator.of(dialogContext).pop();
+                              }
+                            });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.pureWhite,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    animController.dispose();
+  }
+
+ Future<void> _handleSignIn() async {
     if (!_formKey.currentState!.validate()) return;
+    _hideKeyboard();
 
     setState(() => _isLoading = true);
     try {
-      // TODO: Connect with AuthProvider / FirebaseAuth
-      await Future.delayed(const Duration(seconds: 1));
+      final result = await _authService.signInWithEmail(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+        rememberSession: _rememberSession,
+      );
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      await _showSignInSuccessDialog('Sign In Successful!');
+      if (!mounted) return;
+
+      await _routeUserByRole(
+        result['role'] as String,
+        status: result['status'] as String,
+        uid: result['uid'] as String,
+      );
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    if (_isAnyLoading) return;
+    _hideKeyboard();
+
+    setState(() => _isGoogleLoading = true);
+    try {
+      final result = await _authService.signInWithGoogle(
+        rememberSession: _rememberSession,
+      );
+      if (result == null) return; // User canceled
+
+      final role = result['role'] as String;
+      final isNewUser = result['isNewUser'] as bool;
+
+      if (!mounted) return;
+      setState(() => _isGoogleLoading = false);
+
+      await _showSignInSuccessDialog(
+        isNewUser ? 'Registered with Google!' : 'Signed In with Google!',
+      );
+      if (!mounted) return;
+      _routeUserByRole(role);
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _isGoogleLoading = false);
+    }
+  }
+Future<void> _routeUserByRole(
+    String role, {
+    String status = 'active',
+    String? uid,
+  }) async {
+    final cleanRole = role.trim();
+    final cleanStatus = status.trim();
+    Widget destination;
+
+    switch (cleanRole) {
+      case 'theatre_admin':
+        if (cleanStatus == 'approved' || cleanStatus == 'active') {
+          destination = const AdminHomeScreen();
+        } else {
+          final appData = uid != null
+              ? await _authService.getTheatreApplication(uid)
+              : null;
+
+          destination = ApplicationUnderReviewScreen(
+            applicationId:
+                appData?['applicationId'] as String? ?? 'CIN-PENDING',
+            theatreName:
+                appData?['theatreName'] as String? ?? 'Your Theatre',
+            applicantName: appData?['ownerName'] as String? ?? '',
+            location:
+                '${appData?['city'] ?? ''}${appData?['state'] != null ? ', ${appData?['state']}' : ''}',
+            onRefreshStatus: () async {
+              if (uid == null) return;
+              final latest = await _authService.getTheatreApplication(uid);
+              final newStatus = (latest?['status'] as String? ?? '').trim();
+              if (newStatus == 'approved' || newStatus == 'active') {
+                if (!mounted) return;
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdminHomeScreen()),
+                  (route) => false,
+                );
+              }
+            },
+            onSignOut: () async {
+              await _authService.signOut();
+              if (!mounted) return;
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+          );
+        }
+        break;
+      case 'super_admin':
+        destination = const SuperAdminHomeScreen();
+        break;
+      case 'guest':
+        destination = const UserHomeScreen(isGuest: true);
+        break;
+      default:
+        destination = const UserHomeScreen(isGuest: false);
+    }
+
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => destination),
+      (route) => false,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    // Listener: closes the keyboard when the finger moves up/down anywhere
-    // (even on the card). GestureDetector: closes it on a tap.
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) => _pointerStartY = e.position.dy,
@@ -137,9 +396,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextButton(
                           onPressed: _isAnyLoading
                               ? null
-                              : () {
-                                  // TODO: Navigate to Guest Home / MainNavigator
-                                },
+                              : () => _routeUserByRole('guest'),
                           style: TextButton.styleFrom(
                             foregroundColor: AppColors.pureWhite,
                           ),
@@ -313,7 +570,7 @@ class _LoginScreenState extends State<LoginScreen> {
               prefixIcon: Icons.mail_outline_rounded,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
-              enabled: !_isLoading,
+              enabled: !_isAnyLoading,
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return 'Please enter your email';
@@ -335,7 +592,7 @@ class _LoginScreenState extends State<LoginScreen> {
               prefixIcon: Icons.lock_outline_rounded,
               obscureText: _obscurePassword,
               textInputAction: TextInputAction.done,
-              enabled: !_isLoading,
+              enabled: !_isAnyLoading,
               suffixIcon: IconButton(
                 icon: Icon(
                   _obscurePassword
@@ -367,7 +624,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   height: 22,
                   child: Checkbox(
                     value: _rememberSession,
-                    onChanged: _isLoading
+                    onChanged: _isAnyLoading
                         ? null
                         : (val) {
                             setState(() => _rememberSession = val ?? false);
@@ -384,7 +641,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text('Remember session', style: textTheme.bodySmall),
                 const Spacer(),
                 TextButton(
-                  onPressed: _isLoading
+                  onPressed: _isAnyLoading
                       ? null
                       : () {
                           Navigator.of(context).push(
@@ -405,6 +662,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
             const SizedBox(height: 22),
 
+            // Email Sign In Button
             SizedBox(
               width: double.infinity,
               height: 50,
@@ -423,20 +681,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                 ),
                 child: ElevatedButton(
-                  onPressed: _isLoading ? null : _handleSignIn,
+                  onPressed: _isAnyLoading ? null : _handleSignIn,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.transparent,
                     shadowColor: AppColors.transparent,
                   ),
                   child: _isLoading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: AppColors.pureWhite,
-                          ),
-                        )
+                      ? const CinevoLoaderRegistration(size: 46)
                       : const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -446,6 +697,84 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                         ),
                 ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Divider
+            Row(
+              children: [
+                const Expanded(
+                  child: Divider(color: AppColors.outlineVariant, height: 1),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    'OR',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: AppColors.mutedText,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+                const Expanded(
+                  child: Divider(color: AppColors.outlineVariant, height: 1),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 16),
+
+            // Google Sign In Button
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: OutlinedButton(
+                onPressed: _isAnyLoading ? null : _handleGoogleSignIn,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: AppColors.cardBlue.withValues(alpha: 0.75),
+                  foregroundColor: AppColors.pureWhite,
+                  side: const BorderSide(
+                    color: AppColors.cardBorderGlow,
+                    width: 1.2,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                child: _isGoogleLoading
+                    ? const CinevoLoaderRegistration(size: 70)
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: AppColors.pureWhite,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Text(
+                              'G',
+                              style: TextStyle(
+                                color: AppColors.electricViolet,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Continue with Google',
+                            style: textTheme.labelLarge?.copyWith(
+                              color: AppColors.pureWhite,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ),
           ],
