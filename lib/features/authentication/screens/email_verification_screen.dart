@@ -3,12 +3,15 @@ import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
 
+import 'package:cinevo/features/authentication/screens/login_screen.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_success_animation.dart';
 import 'package:cinevo/features/authentication/widgets/lottie_dots_background.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 class VerifyEmailScreen extends StatefulWidget {
   final String email;
+  final String? initialMessage;
   final Future<bool> Function(String code)? onVerifyCode;
   final Future<bool> Function()? onCheckVerification;
   final Future<void> Function()? onResendEmail;
@@ -17,6 +20,7 @@ class VerifyEmailScreen extends StatefulWidget {
   const VerifyEmailScreen({
     super.key,
     required this.email,
+    this.initialMessage,
     this.onVerifyCode,
     this.onCheckVerification,
     this.onResendEmail,
@@ -52,6 +56,13 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       (_) => FocusNode()..addListener(() => setState(() {})),
     );
     _startResendTimer();
+
+    if (widget.initialMessage != null && widget.initialMessage!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showSnackBar(widget.initialMessage!, isError: false);
+      });
+    }
   }
 
   @override
@@ -64,6 +75,123 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       f.dispose();
     }
     super.dispose();
+  }
+
+  void _showSnackBar(String message, {bool isError = true}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          duration: const Duration(seconds: 3),
+          content: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: isError
+                  ? AppColors.errorDark.withValues(alpha: 0.92)
+                  : AppColors.neonPurple.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AppColors.pureWhite.withValues(alpha: 0.25),
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (isError ? AppColors.errorDark : AppColors.neonPurple)
+                      .withValues(alpha: 0.35),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isError
+                      ? Icons.error_outline_rounded
+                      : Icons.check_circle_outline_rounded,
+                  color: AppColors.pureWhite,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: const TextStyle(
+                      color: AppColors.pureWhite,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _showSuccessDialogAndNavigate() async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+              decoration: BoxDecoration(
+                color: AppColors.cardBlue.withValues(alpha: 0.28),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: AppColors.cardBorderGlow.withValues(alpha: 0.3),
+                  width: 1,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CinevoSuccessAnimation(
+                    size: 180,
+                    onCompleted: () {
+                      if (Navigator.of(dialogContext).canPop()) {
+                        Navigator.of(dialogContext).pop();
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Email Verified!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.pureWhite,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
   }
 
   void _startResendTimer() {
@@ -99,7 +227,6 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       });
     }
 
-    // Handle paste of multiple digits.
     if (value.length > 1) {
       final digits = value.replaceAll(RegExp(r'\D'), '');
       for (int i = 0; i < _otpLength; i++) {
@@ -148,24 +275,27 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
 
       if (!mounted) return;
       if (ok) {
-        setState(() => _isVerified = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppColors.success,
-            content: const Text(
-              'Email verified successfully!',
-              style: TextStyle(color: AppColors.onSuccess),
-            ),
-          ),
-        );
+        setState(() {
+          _isVerified = true;
+          _isVerifying = false;
+        });
+        await _showSuccessDialogAndNavigate();
       } else {
         setState(() {
           _hasError = true;
-          _errorMessage = 'Invalid code. Please check and try again.';
+          _errorMessage =
+              'Invalid or expired code. Please check and try again.';
         });
       }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hasError = true;
+        _errorMessage =
+            'Verification error: ${e.toString().replaceFirst("Exception: ", "")}';
+      });
     } finally {
-      if (mounted) setState(() => _isVerifying = false);
+      if (mounted && !_isVerified) setState(() => _isVerifying = false);
     }
   }
 
@@ -173,16 +303,25 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     if (_isRefreshing) return;
     setState(() => _isRefreshing = true);
     try {
-      final verified =
-          await (widget.onCheckVerification?.call() ??
-              Future<bool>.delayed(
-                const Duration(milliseconds: 500),
-                () => false,
-              ));
+      if (widget.onCheckVerification == null) {
+        _showSnackBar(
+          'Enter the 6-digit OTP code from your email to verify.',
+          isError: false,
+        );
+        return;
+      }
+
+      final verified = await widget.onCheckVerification!();
       if (!mounted) return;
       if (verified) {
         setState(() => _isVerified = true);
+        await _showSuccessDialogAndNavigate();
+      } else {
+        _showSnackBar('Not verified yet. Check your email for the OTP.');
       }
+    } catch (e) {
+      if (!mounted) return;
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isRefreshing = false);
     }
@@ -195,15 +334,13 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       await widget.onResendEmail?.call();
       if (!mounted) return;
       _startResendTimer();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.cardBlue,
-          content: Text(
-            'Verification email sent to ${widget.email}',
-            style: const TextStyle(color: AppColors.pureWhite),
-          ),
-        ),
+      _showSnackBar(
+        'Verification email sent to ${widget.email}',
+        isError: false,
       );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isResending = false);
     }
@@ -217,12 +354,10 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              // Glassmorphic Capsule Header (same as ForgotPasswordScreen)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: _buildCapsuleHeader(context),
               ),
-
               Expanded(
                 child: Center(
                   child: SingleChildScrollView(
@@ -237,8 +372,6 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                   ),
                 ),
               ),
-
-              // Footer
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 child: Column(
@@ -397,7 +530,6 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Mail Badge
                 Container(
                   width: 64,
                   height: 64,
@@ -425,9 +557,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     size: 30,
                   ),
                 ),
-
                 const SizedBox(height: 18),
-
                 const Text(
                   'Verify Your Email',
                   textAlign: TextAlign.center,
@@ -437,9 +567,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     color: AppColors.pureWhite,
                   ),
                 ),
-
                 const SizedBox(height: 10),
-
                 RichText(
                   textAlign: TextAlign.center,
                   text: TextSpan(
@@ -450,7 +578,8 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     ),
                     children: [
                       const TextSpan(
-                        text: 'We sent a 6-digit verification code and confirmation link to ',
+                        text:
+                            'We sent a 6-digit verification code and confirmation link to ',
                       ),
                       TextSpan(
                         text: widget.email,
@@ -462,9 +591,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 22),
-
                 const Text(
                   'Enter Verification Code',
                   style: TextStyle(
@@ -473,15 +600,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     color: AppColors.softWhite,
                   ),
                 ),
-
                 const SizedBox(height: 12),
-
-                // 6-digit OTP Boxes
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: List.generate(_otpLength, (i) => _buildOtpBox(i)),
                 ),
-
                 if (_errorMessage != null) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -493,10 +616,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     ),
                   ),
                 ],
-
                 const SizedBox(height: 18),
-
-                // Status Bar
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
@@ -561,15 +681,9 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 18),
-
-                // Primary Verify Button
                 _buildGradientButton(),
-
                 const SizedBox(height: 18),
-
-                // Resend Row + Countdown
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
