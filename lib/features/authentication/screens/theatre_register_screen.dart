@@ -1,7 +1,16 @@
-import 'package:cinevo/core/theme/app_colors.dart';
+import 'dart:ui';
 
+import 'package:cinevo/core/theme/app_colors.dart';
+import 'package:cinevo/features/admin/admin_homescreen.dart';
+import 'package:cinevo/features/authentication/screens/email_verification_screen.dart';
+import 'package:cinevo/features/authentication/screens/pending_approval_screen.dart';
+import 'package:cinevo/features/authentication/services/auth_service.dart';
+import 'package:cinevo/features/authentication/services/email_verification_service.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_loader.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_loader_registration.dart';
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
 class PartnerTheatreCard extends StatefulWidget {
   final ValueChanged<bool>? onLoadingChanged;
@@ -30,6 +39,7 @@ class PartnerTheatreCard extends StatefulWidget {
 
 class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
   final _formKey = GlobalKey<FormState>();
+  final AuthService _authService = AuthService();
 
   // Owner & Account controllers
   final _ownerNameController = TextEditingController();
@@ -76,32 +86,160 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
     widget.onLoadingChanged?.call(value);
   }
 
+  void _showSnackBar(String message, {bool isError = true}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: isError ? AppColors.errorDark : AppColors.cardBlue,
+          content: Text(
+            message,
+            style: const TextStyle(color: AppColors.pureWhite),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _showMailSentDialog(String email) async {
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (dialogContext) {
+        bool isClosed = false;
+
+        void closeDialog() {
+          if (isClosed) return;
+          isClosed = true;
+          if (dialogContext.mounted && Navigator.of(dialogContext).canPop()) {
+            Navigator.of(dialogContext).pop();
+          }
+        }
+
+        // Safety fallback: if Lottie fails to load / finish, close after 3 sec
+        Future.delayed(const Duration(seconds: 3), closeDialog);
+
+        return PopScope(
+          canPop: false,
+          child: _MailSentGlassDialog(email: email, onFinished: closeDialog),
+        );
+      },
+    );
+  }
+
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_isLoading) return;
 
     _setLoading(true);
     try {
-      if (widget.onSubmit != null) {
-        await widget.onSubmit!(
-          ownerName: _ownerNameController.text.trim(),
-          businessEmail: _businessEmailController.text.trim(),
-          ownerMobile: _ownerMobileController.text.trim(),
-          password: _passwordController.text,
-          theatreName: _theatreNameController.text.trim(),
-          theatreContact: _theatreContactController.text.trim(),
-          address: _addressController.text.trim(),
-          city: _cityController.text.trim(),
-          state: _stateController.text.trim(),
-          pinCode: _pinCodeController.text.trim(),
-          auditoriums: int.parse(_auditoriumsController.text.trim()),
-          gstin: _gstinController.text.trim().toUpperCase(),
-        );
-      } else {
-        // TODO: Connect with AuthProvider / FirebaseAuth
-        await Future.delayed(const Duration(seconds: 1));
+      final ownerName = _ownerNameController.text.trim();
+      final businessEmail = _businessEmailController.text.trim();
+      final ownerMobile = _ownerMobileController.text.trim();
+      final password = _passwordController.text;
+      final theatreName = _theatreNameController.text.trim();
+      final theatreContact = _theatreContactController.text.trim();
+      final address = _addressController.text.trim();
+      final city = _cityController.text.trim();
+      final state = _stateController.text.trim();
+      final pinCode = _pinCodeController.text.trim();
+      final auditoriums = int.parse(_auditoriumsController.text.trim());
+      final gstin = _gstinController.text.trim().toUpperCase();
+
+      // 1. Register theatre in Firebase Auth + Firestore to get the uid
+      final appData = await _authService.registerTheatre(
+        ownerName: ownerName,
+        businessEmail: businessEmail,
+        ownerMobile: ownerMobile,
+        password: password,
+        theatreName: theatreName,
+        theatreContact: theatreContact,
+        address: address,
+        city: city,
+        state: state,
+        pinCode: pinCode,
+        auditoriums: auditoriums,
+        gstin: gstin,
+      );
+
+      if (appData == null) {
+        throw Exception('Theatre registration response was null');
       }
+
+      final String uid = appData['uid'] as String;
+
+      // 2. Send 6-digit OTP to the business email
+      await EmailVerificationService().sendOtp(
+        uid: uid,
+        email: businessEmail,
+        fullName: ownerName,
+      );
+
+      if (!mounted) return;
+      _setLoading(false);
+
+      // 3. Show Mail Sent dialog
+      await _showMailSentDialog(businessEmail);
+
+      if (!mounted) return;
+
+      // 4. Navigate to VerifyEmailScreen, then to ApplicationUnderReviewScreen
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (verifyContext) => VerifyEmailScreen(
+            email: businessEmail,
+            initialMessage: 'OTP sent to $businessEmail',
+            onVerifyCode: (code) => EmailVerificationService().verifyOtp(
+              uid: uid,
+              enteredCode: code,
+            ),
+            onResendEmail: () => EmailVerificationService().sendOtp(
+              uid: uid,
+              email: businessEmail,
+              fullName: ownerName,
+            ),
+            onVerified: () {
+              Navigator.pushAndRemoveUntil(
+                verifyContext,
+                MaterialPageRoute(
+                  builder: (reviewContext) => ApplicationUnderReviewScreen(
+                    applicationId: appData['applicationId'] as String,
+                    theatreName: appData['theatreName'] as String,
+                    applicantName: appData['ownerName'] as String,
+                    location: appData['location'] as String,
+                    onRefreshStatus: () async {
+                      final latest = await _authService.getTheatreApplication(
+                        uid,
+                      );
+                      final status = latest?['status'] as String?;
+                      if (status == 'active' || status == 'approved') {
+                        if (!reviewContext.mounted) return;
+                        Navigator.pushAndRemoveUntil(
+                          reviewContext,
+                          MaterialPageRoute(
+                            builder: (_) => const AdminHomeScreen(),
+                          ),
+                          (route) => false,
+                        );
+                      }
+                    },
+                  ),
+                ),
+                (route) => false,
+              );
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) setState(() => _setLoading(false));
+      _setLoading(false);
     }
   }
 
@@ -162,7 +300,6 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header row with Approval Req. badge
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -197,12 +334,9 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
               'Apply for Theatre Admin access. Super Admin verifies business documents before activation.',
               style: textTheme.bodyMedium?.copyWith(color: AppColors.mutedText),
             ),
-
             const SizedBox(height: 20),
             _buildSectionTitle('OWNER & ACCOUNT', textTheme),
             const SizedBox(height: 14),
-
-            // Owner Full Name
             _buildFieldLabel('Owner Full Name *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -217,10 +351,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 16),
-
-            // Business Email Address
             _buildFieldLabel('Business Email Address *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -233,16 +364,14 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 if (value == null || value.trim().isEmpty) {
                   return 'Please enter business email';
                 }
-                if (!value.contains('@')) {
+                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                    .hasMatch(value.trim())) {
                   return 'Please enter a valid email';
                 }
                 return null;
               },
             ),
-
             const SizedBox(height: 16),
-
-            // Owner Mobile Number
             _buildFieldLabel('Owner Mobile Number *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -262,10 +391,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 16),
-
-            // Password
             _buildFieldLabel('Password *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -296,10 +422,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 16),
-
-            // Confirm Password
             _buildFieldLabel('Confirm Password *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -332,15 +455,11 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 22),
             const Divider(color: Color.fromARGB(255, 255, 255, 255), height: 1),
             const SizedBox(height: 22),
-
             _buildSectionTitle('THEATRE & LOCATION', textTheme),
             const SizedBox(height: 14),
-
-            // Theatre Name
             _buildFieldLabel('Theatre Name *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -355,10 +474,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 16),
-
-            // Theatre Contact Number
             _buildFieldLabel('Theatre Contact Number *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -378,10 +494,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 16),
-
-            // Full Theatre Address
             _buildFieldLabel('Full Theatre Address *', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -396,10 +509,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 16),
-
-            // City & State row
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -450,10 +560,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 ),
               ],
             ),
-
             const SizedBox(height: 16),
-
-            // PIN Code & Auditoriums row
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -510,10 +617,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 ),
               ],
             ),
-
             const SizedBox(height: 16),
-
-            // GSTIN (Optional)
             _buildFieldLabel('GSTIN', textTheme, isOptional: true),
             const SizedBox(height: 8),
             CinevoTextField(
@@ -523,7 +627,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
               textInputAction: TextInputAction.done,
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return null; // Optional
+                  return null;
                 }
                 if (value.trim().length != 15) {
                   return 'GSTIN must be 15 characters';
@@ -531,10 +635,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-
             const SizedBox(height: 22),
-
-            // Submit Button
             SizedBox(
               width: double.infinity,
               height: 50,
@@ -561,14 +662,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                     ),
                   ),
                   child: _isLoading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: AppColors.pureWhite,
-                          ),
-                        )
+                      ? const CinevoLoaderRegistration(size: 67)
                       : Text(
                           'Submit Theatre Application',
                           style: textTheme.labelLarge?.copyWith(
@@ -580,6 +674,128 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MailSentGlassDialog extends StatefulWidget {
+  final String email;
+  final VoidCallback onFinished;
+
+  const _MailSentGlassDialog({required this.email, required this.onFinished});
+
+  @override
+  State<_MailSentGlassDialog> createState() => _MailSentGlassDialogState();
+}
+
+class _MailSentGlassDialogState extends State<_MailSentGlassDialog>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _finished = false;
+
+  void _finish() {
+    if (_finished || !mounted) return;
+    _finished = true;
+    widget.onFinished();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this);
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        _finish();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, minHeight: 360),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(22, 32, 22, 28),
+              decoration: BoxDecoration(
+                color: AppColors.cardBlue.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: AppColors.cardBorderGlow.withValues(alpha: 0.25),
+                  width: 1,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    height: 210,
+                    width: 210,
+                    child: Lottie.asset(
+                      'assets/animations/mail_sent.json',
+                      controller: _controller,
+                      repeat: false,
+                      fit: BoxFit.contain,
+                      onLoaded: (composition) {
+                        _controller
+                          ..duration = composition.duration
+                          ..forward(from: 0);
+                      },
+                      errorBuilder: (context, error, stackTrace) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          Future.delayed(
+                            const Duration(milliseconds: 800),
+                            _finish,
+                          );
+                        });
+                        return const Icon(
+                          Icons.mark_email_read_outlined,
+                          size: 90,
+                          color: AppColors.pureWhite,
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Verification Code Sent!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.pureWhite,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    widget.email,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.mutedText,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
 class EmailVerificationService {
@@ -65,27 +66,25 @@ class EmailVerificationService {
   Future<bool> verifyOtp({
     required String uid,
     required String enteredCode,
+    bool updateUserDoc = true,
   }) async {
-    final doc = await _firestore.collection('email_otps').doc(uid).get();
-    if (!doc.exists) return false;
+    final docRef = _firestore.collection('email_otps').doc(uid);
+    final snap = await docRef.get();
+    if (!snap.exists) return false;
 
-    final data = doc.data()!;
-    final savedOtp = data['otp'] as String?;
-    final expiresAt = (data['expiresAt'] as Timestamp?)?.toDate();
+    final data = snap.data()!;
+    final savedCode = (data['code'] ?? data['otp'] ?? '').toString().trim();
+    if (savedCode != enteredCode.trim()) return false;
 
-    if (savedOtp == null || expiresAt == null) return false;
-    if (DateTime.now().isAfter(expiresAt)) return false;
+    await docRef.delete();
 
-    if (savedOtp == enteredCode.trim()) {
-      final batch = _firestore.batch();
-      batch.update(_firestore.collection('users').doc(uid), {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (updateUserDoc && currentUser != null && currentUser.uid == uid) {
+      await _firestore.collection('users').doc(uid).set({
         'emailVerified': true,
-      });
-      batch.delete(_firestore.collection('email_otps').doc(uid));
-      await batch.commit();
-      return true;
+      }, SetOptions(merge: true));
     }
 
-    return false;
+    return true;
   }
 }
