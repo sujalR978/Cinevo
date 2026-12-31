@@ -4,7 +4,8 @@ import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:flutter/material.dart';
 
 class PartnerTheatreCard extends StatefulWidget {
-  const PartnerTheatreCard({super.key, this.onSubmit});
+  final ValueChanged<bool>? onLoadingChanged;
+  const PartnerTheatreCard({super.key, this.onSubmit, this.onLoadingChanged});
 
   /// Optional callback fired when all required fields are valid.
   final Future<void> Function({
@@ -69,10 +70,16 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
     super.dispose();
   }
 
+  void _setLoading(bool value) {
+    if (!mounted) return;
+    setState(() => _isLoading = value);
+    widget.onLoadingChanged?.call(value);
+  }
+
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
+    _setLoading(true);
     try {
       if (widget.onSubmit != null) {
         await widget.onSubmit!(
@@ -94,7 +101,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
         await Future.delayed(const Duration(seconds: 1));
       }
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() => _setLoading(false));
     }
   }
 
