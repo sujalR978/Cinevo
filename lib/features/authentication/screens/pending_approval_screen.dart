@@ -1,6 +1,9 @@
 import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
+import 'package:cinevo/features/authentication/screens/login_screen.dart';
+import 'package:cinevo/features/authentication/services/auth_service.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_loader.dart';
 
 import 'package:cinevo/features/authentication/widgets/lottie_dots_background.dart';
 import 'package:flutter/material.dart';
@@ -37,6 +40,36 @@ class ApplicationUnderReviewScreen extends StatefulWidget {
 class _ApplicationUnderReviewScreenState
     extends State<ApplicationUnderReviewScreen> {
   bool _isRefreshing = false;
+
+  bool _isSigningOut = false;
+
+  Future<void> _handleSignOut() async {
+    if (_isSigningOut) return;
+    setState(() => _isSigningOut = true);
+
+    try {
+      await AuthService().signOut();
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (route) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.errorDark,
+          content: Text(
+            'Sign out failed: $e',
+            style: const TextStyle(color: AppColors.pureWhite),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSigningOut = false);
+    }
+  }
 
   Future<void> _handleRefresh() async {
     if (_isRefreshing) return;
@@ -89,21 +122,30 @@ class _ApplicationUnderReviewScreenState
               ),
 
               // Footer
+              // Footer
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    GestureDetector(
-                      onTap: widget.onSignOut,
-                      child: const Text(
-                        'Sign Out & Switch Account',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.softLavender,
+                    TextButton(
+                      onPressed: _isSigningOut ? null : _handleSignOut,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.softLavender,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
                         ),
                       ),
+                      child: _isSigningOut
+                          ? const CinevoLoader(size: 67)
+                          : const Text(
+                              'Sign Out & Switch Account',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                     const SizedBox(height: 6),
                     const Text(
@@ -133,7 +175,7 @@ class _ApplicationUnderReviewScreenState
             color: AppColors.cardBlue.withValues(alpha: 0.45),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: AppColors.cardBorderGlow.withValues(alpha: 0.45),
+              color: const Color.fromARGB(115, 255, 255, 255),
               width: 1,
             ),
           ),
@@ -228,7 +270,7 @@ class _ApplicationUnderReviewScreenState
               color: AppColors.cardBlue.withValues(alpha: 0.42),
               borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: AppColors.cardBorderGlow.withValues(alpha: 0.50),
+                color: const Color.fromARGB(128, 255, 255, 255),
                 width: 1.1,
               ),
             ),
@@ -293,7 +335,9 @@ class _ApplicationUnderReviewScreenState
                   decoration: BoxDecoration(
                     color: AppColors.midnightNavy.withValues(alpha: 0.55),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.outlineVariant),
+                    border: Border.all(
+                      color: const Color.fromARGB(255, 255, 255, 255),
+                    ),
                   ),
                   child: Column(
                     children: [
@@ -384,7 +428,9 @@ class _ApplicationUnderReviewScreenState
                         alpha: 0.55,
                       ),
                       foregroundColor: AppColors.pureWhite,
-                      side: const BorderSide(color: AppColors.outlineVariant),
+                      side: const BorderSide(
+                        color: Color.fromARGB(255, 255, 255, 255),
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(999),
                       ),
