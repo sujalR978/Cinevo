@@ -1,10 +1,15 @@
 import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
-
+import 'package:cinevo/features/authentication/screens/email_verification_screen.dart';
+import 'package:cinevo/features/authentication/screens/login_screen.dart';
+import 'package:cinevo/features/authentication/screens/reset_password_screen.dart';
+import 'package:cinevo/features/authentication/services/email_verification_service.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:cinevo/features/authentication/widgets/lottie_dots_background.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -13,7 +18,8 @@ class ForgotPasswordScreen extends StatefulWidget {
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
-class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
+    with TickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   bool _isLoading = false;
@@ -26,29 +32,182 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   void _hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
-  Future<void> _handleSendResetLink() async {
-    _hideKeyboard();
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() => _isLoading = true);
-    try {
-      // TODO: Connect with AuthProvider / FirebaseAuth.sendPasswordResetEmail
-      await Future.delayed(const Duration(seconds: 1));
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+  void _showSnackBar(String message, {bool isError = true}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.success,
+          backgroundColor: isError ? AppColors.errorDark : AppColors.success,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
           content: Text(
-            'Reset link sent to ${_emailController.text.trim()}',
-            style: const TextStyle(color: AppColors.onSuccess),
+            message,
+            style: TextStyle(
+              color: isError ? AppColors.pureWhite : AppColors.onSuccess,
+            ),
           ),
         ),
       );
+  }
+
+  /// Plays Verification_code.json Lottie animation in a glassmorphic dialog
+  Future<void> _showOtpSentDialog(String email) async {
+    if (!mounted) return;
+    final animController = AnimationController(vsync: this);
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+                decoration: BoxDecoration(
+                  color: AppColors.cardBlue.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: AppColors.cardBorderGlow.withValues(alpha: 0.35),
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: 190,
+                      width: 190,
+                      child: Lottie.asset(
+                        'assets/animations/Verification_code.json',
+                        controller: animController,
+                        repeat: false,
+                        fit: BoxFit.contain,
+                        onLoaded: (composition) {
+                          animController
+                            ..duration = composition.duration
+                            ..forward().whenComplete(() {
+                              if (Navigator.of(dialogContext).canPop()) {
+                                Navigator.of(dialogContext).pop();
+                              }
+                            });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'OTP Sent!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.pureWhite,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Check $email for your 6-digit code',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.mutedText,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    animController.dispose();
+  }
+
+  Future<void> _handleSendOtp() async {
+    _hideKeyboard();
+    if (!_formKey.currentState!.validate()) return;
+
+    final email = _emailController.text.trim();
+    // Safe doc ID key without needing an unauthenticated Firestore `users` read
+    final String resetUid =
+        'reset_${email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
+    final String displayName = email.split('@').first;
+
+    setState(() => _isLoading = true);
+
+    try {
+      // 1. Send 6-digit OTP via EmailJS
+      await EmailVerificationService().sendOtp(
+        uid: resetUid,
+        email: email,
+        fullName: displayName,
+      );
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      // 2. Play Verification_code.json Lottie dialog
+      await _showOtpSentDialog(email);
+      if (!mounted) return;
+
+      // 3. Navigate to VerifyEmailScreen
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (verifyContext) => VerifyEmailScreen(
+            email: email,
+            initialMessage: 'OTP sent to $email',
+            onVerifyCode: (code) => EmailVerificationService().verifyOtp(
+              uid: resetUid,
+              enteredCode: code,
+              updateUserDoc: false,
+            ),
+            onResendEmail: () => EmailVerificationService().sendOtp(
+              uid: resetUid,
+              email: email,
+              fullName: displayName,
+            ),
+            onVerified: () {
+              // 4. After OTP is verified, redirect to SetNewPasswordScreen
+              Navigator.pushReplacement(
+                verifyContext,
+                MaterialPageRoute(
+                  builder: (resetContext) => SetNewPasswordScreen(
+                    email: email,
+                    onUpdatePassword: (newPassword) async {
+                      await FirebaseAuth.instance.sendPasswordResetEmail(
+                        email: email,
+                      );
+                      return true;
+                    },
+                    onReturnToSignIn: () {
+                      Navigator.pushAndRemoveUntil(
+                        resetContext,
+                        MaterialPageRoute(builder: (_) => const LoginScreen()),
+                        (route) => false,
+                      );
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -71,7 +230,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                   child: _buildCapsuleHeader(textTheme),
                 ),
-
                 Expanded(
                   child: Center(
                     child: SingleChildScrollView(
@@ -88,7 +246,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     ),
                   ),
                 ),
-
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                   child: _buildFooter(textTheme),
@@ -129,12 +286,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ),
             child: Row(
               children: [
-                // Circular back button
                 Material(
                   color: AppColors.cardBlue.withValues(alpha: 0.65),
-                  shape: CircleBorder(
+                  shape: const CircleBorder(
                     side: BorderSide(
-                      color: const Color.fromARGB(56, 248, 250, 252),
+                      color: Color.fromARGB(56, 248, 250, 252),
                       width: 1.2,
                     ),
                   ),
@@ -152,8 +308,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     ),
                   ),
                 ),
-
-                // Centered logo + brand name
                 Expanded(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -195,8 +349,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     ],
                   ),
                 ),
-
-                // Balances the back button so CINEVO stays perfectly centered
                 const SizedBox(width: 38),
               ],
             ),
@@ -235,7 +387,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Reset icon badge
                 Container(
                   width: 62,
                   height: 62,
@@ -259,9 +410,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     size: 30,
                   ),
                 ),
-
                 const SizedBox(height: 18),
-
                 Text(
                   'Forgot Password?',
                   textAlign: TextAlign.center,
@@ -272,16 +421,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Enter your registered email address and we will send a secure reset link to recover your account.',
+                  'Enter your registered email address and we will send a 6-digit OTP to verify your account.',
                   textAlign: TextAlign.center,
                   style: textTheme.bodyMedium?.copyWith(
                     color: AppColors.mutedText,
                     height: 1.4,
                   ),
                 ),
-
                 const SizedBox(height: 22),
-
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text('Email Address', style: textTheme.labelLarge),
@@ -303,10 +450,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     return null;
                   },
                 ),
-
                 const SizedBox(height: 22),
-
-                // Pill gradient button
                 SizedBox(
                   width: double.infinity,
                   height: 50,
@@ -323,7 +467,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       ],
                     ),
                     child: ElevatedButton(
-                      onPressed: _isLoading ? null : _handleSendResetLink,
+                      onPressed: _isLoading ? null : _handleSendOtp,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.transparent,
                         shadowColor: AppColors.transparent,
@@ -345,7 +489,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text(
-                                  'Send Reset Link',
+                                  'Send OTP',
                                   style: textTheme.labelLarge?.copyWith(
                                     color: AppColors.pureWhite,
                                     fontWeight: FontWeight.w600,
@@ -393,7 +537,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Reset links expire in 15 minutes',
+          'OTPs expire in a few minutes',
           textAlign: TextAlign.center,
           style: textTheme.bodySmall?.copyWith(color: AppColors.mutedText),
         ),
