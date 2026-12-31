@@ -169,7 +169,7 @@ class _SplashScreenState extends State<SplashScreen> {
             left: 0,
             right: 0,
             bottom: 40,
-            child: Center(child: CinevoLoader(size: 150)),
+            child: Center(child: CinevoLoader(size: 100)),
           ),
         ],
       ),
