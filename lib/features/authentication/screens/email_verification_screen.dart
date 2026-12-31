@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
-
 import 'package:cinevo/features/authentication/screens/login_screen.dart';
+import 'package:cinevo/features/authentication/widgets/cinevo_loader_registration.dart';
 import 'package:cinevo/features/authentication/widgets/cinevo_success_animation.dart';
 import 'package:cinevo/features/authentication/widgets/lottie_dots_background.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +16,7 @@ class VerifyEmailScreen extends StatefulWidget {
   final Future<bool> Function()? onCheckVerification;
   final Future<void> Function()? onResendEmail;
   final VoidCallback? onUseDifferentEmail;
+  final VoidCallback? onVerified;
 
   const VerifyEmailScreen({
     super.key,
@@ -25,6 +26,7 @@ class VerifyEmailScreen extends StatefulWidget {
     this.onCheckVerification,
     this.onResendEmail,
     this.onUseDifferentEmail,
+    this.onVerified,
   });
 
   @override
@@ -134,6 +136,14 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       );
   }
 
+  String _formatVerificationError(Object error) {
+    final raw = error.toString().replaceFirst('Exception: ', '');
+    if (raw.contains('permission-denied')) {
+      return 'Firestore blocked OTP verification. Publish read/write rules for email_otps (and avoid updating users while signed out).';
+    }
+    return 'Verification error: $raw';
+  }
+
   Future<void> _showSuccessDialogAndNavigate() async {
     await showDialog<void>(
       context: context,
@@ -187,6 +197,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     );
 
     if (!mounted) return;
+    if (widget.onVerified != null) {
+      widget.onVerified!();
+      return;
+    }
+
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -291,8 +306,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       if (!mounted) return;
       setState(() {
         _hasError = true;
-        _errorMessage =
-            'Verification error: ${e.toString().replaceFirst("Exception: ", "")}';
+        _errorMessage = _formatVerificationError(e);
       });
     } finally {
       if (mounted && !_isVerified) setState(() => _isVerifying = false);
@@ -321,7 +335,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
+      _showSnackBar(_formatVerificationError(e));
     } finally {
       if (mounted) setState(() => _isRefreshing = false);
     }
@@ -340,7 +354,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
+      _showSnackBar(_formatVerificationError(e));
     } finally {
       if (mounted) setState(() => _isResending = false);
     }
@@ -578,8 +592,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     ),
                     children: [
                       const TextSpan(
-                        text:
-                            'We sent a 6-digit verification code and confirmation link to ',
+                        text: 'We sent a 6-digit verification code and confirmation link to ',
                       ),
                       TextSpan(
                         text: widget.email,
@@ -793,14 +806,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
           onTap: _isVerifying ? null : _handleVerify,
           child: Center(
             child: _isVerifying
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.4,
-                      color: AppColors.pureWhite,
-                    ),
-                  )
+                ? const CinevoLoaderRegistration(size: 50)
                 : const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
