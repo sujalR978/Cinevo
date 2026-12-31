@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:cinevo/core/theme/app_colors.dart';
+
+import 'package:cinevo/features/authentication/widgets/cinevo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
@@ -166,18 +168,8 @@ class _SplashScreenState extends State<SplashScreen> {
           const Positioned(
             left: 0,
             right: 0,
-            bottom: 48,
-            child: Center(
-              child: SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: AppColors.neonPurple,
-                  backgroundColor: AppColors.cardBlue,
-                ),
-              ),
-            ),
+            bottom: 40,
+            child: Center(child: CinevoLoader(size: 150)),
           ),
         ],
       ),
