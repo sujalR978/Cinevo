@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
-
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:cinevo/features/authentication/widgets/lottie_dots_background.dart';
 import 'package:flutter/material.dart';
@@ -36,7 +35,8 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
       RegExp(r'[A-Z]').hasMatch(_passwordController.text) &&
       RegExp(r'[0-9]').hasMatch(_passwordController.text);
   bool get _hasSpecialChar =>
-      RegExp(r'[!@#\$%^&*(),.?":{}|<>_\-+=/\\~`]').hasMatch(_passwordController.text);
+      RegExp(r'[!@#\$%^&*(),.?":{}|<>_\-+=/\\~`]')
+          .hasMatch(_passwordController.text);
 
   @override
   void initState() {
@@ -62,8 +62,12 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final ok = await (widget.onUpdatePassword?.call(_passwordController.text) ??
-          Future<bool>.delayed(const Duration(milliseconds: 600), () => true));
+      final ok =
+          await (widget.onUpdatePassword?.call(_passwordController.text) ??
+              Future<bool>.delayed(
+                const Duration(milliseconds: 600),
+                () => true,
+              ));
 
       if (!mounted) return;
       if (ok) {
@@ -88,6 +92,17 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
           ),
         );
       }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.errorContainerDark,
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+            style: const TextStyle(color: AppColors.onErrorContainerDark),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -131,7 +146,8 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
                   child: GestureDetector(
-                    onTap: widget.onReturnToSignIn ??
+                    onTap:
+                        widget.onReturnToSignIn ??
                         () => Navigator.of(context).maybePop(),
                     child: const Text(
                       'Return to Sign In',
@@ -184,8 +200,9 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
                         shape: BoxShape.circle,
                         color: AppColors.surfaceBright.withValues(alpha: 0.55),
                         border: Border.all(
-                          color:
-                              AppColors.cardBorderGlow.withValues(alpha: 0.55),
+                          color: AppColors.cardBorderGlow.withValues(
+                            alpha: 0.55,
+                          ),
                         ),
                       ),
                       child: const Icon(
@@ -294,9 +311,7 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
                         color: AppColors.mutedText,
                       ),
                       children: [
-                        const TextSpan(
-                          text: 'Create a strong password for ',
-                        ),
+                        const TextSpan(text: 'Create a strong password for '),
                         TextSpan(
                           text: widget.email,
                           style: const TextStyle(
@@ -398,9 +413,7 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.midnightNavy.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: AppColors.outlineVariant,
-                      ),
+                      border: Border.all(color: AppColors.outlineVariant),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
