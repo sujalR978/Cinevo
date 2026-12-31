@@ -22,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _rememberSession = true;
   bool _isLoading = false;
+  bool _isChildLoading = false;
 
   int _selectedTab = 0;
 
@@ -29,6 +30,8 @@ class _LoginScreenState extends State<LoginScreen> {
   double? _pointerStartY;
 
   static const _tabs = ['Sign In', 'Register', 'Theatre App'];
+
+  bool get _isAnyLoading => _isLoading || _isChildLoading;
 
   @override
   void dispose() {
@@ -40,8 +43,13 @@ class _LoginScreenState extends State<LoginScreen> {
   void _hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
   void _onTabTapped(int index) {
-    if (index == _selectedTab) return;
+    if (_isAnyLoading || index == _selectedTab) return;
     setState(() => _selectedTab = index);
+  }
+
+  void _onChildLoadingChanged(bool isLoading) {
+    if (!mounted) return;
+    setState(() => _isChildLoading = isLoading);
   }
 
   Future<void> _handleSignIn() async {
@@ -96,21 +104,42 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         _buildHeader(textTheme),
                         const SizedBox(height: 36),
-                        _buildTabSelector(textTheme),
+                        IgnorePointer(
+                          ignoring: _isAnyLoading,
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 180),
+                            opacity: _isAnyLoading ? 0.6 : 1.0,
+                            child: _buildTabSelector(textTheme),
+                          ),
+                        ),
                         const SizedBox(height: 24),
-                        if (_selectedTab == 0)
-                          _buildLoginCard(textTheme)
-                        else if (_selectedTab == 1)
-                          CustomerRegisterScreen(
+                        Visibility(
+                          visible: _selectedTab == 0,
+                          maintainState: true,
+                          child: _buildLoginCard(textTheme),
+                        ),
+                        Visibility(
+                          visible: _selectedTab == 1,
+                          maintainState: true,
+                          child: CustomerRegisterScreen(
                             onSwitchToSignIn: () => _onTabTapped(0),
-                          )
-                        else
-                          const PartnerTheatreCard(),
+                            onLoadingChanged: _onChildLoadingChanged,
+                          ),
+                        ),
+                        Visibility(
+                          visible: _selectedTab == 2,
+                          maintainState: true,
+                          child: PartnerTheatreCard(
+                            onLoadingChanged: _onChildLoadingChanged,
+                          ),
+                        ),
                         const SizedBox(height: 32),
                         TextButton(
-                          onPressed: () {
-                            // TODO: Navigate to Guest Home / MainNavigator
-                          },
+                          onPressed: _isAnyLoading
+                              ? null
+                              : () {
+                                  // TODO: Navigate to Guest Home / MainNavigator
+                                },
                           style: TextButton.styleFrom(
                             foregroundColor: AppColors.pureWhite,
                           ),
@@ -284,6 +313,7 @@ class _LoginScreenState extends State<LoginScreen> {
               prefixIcon: Icons.mail_outline_rounded,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
+              enabled: !_isLoading,
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return 'Please enter your email';
@@ -305,6 +335,7 @@ class _LoginScreenState extends State<LoginScreen> {
               prefixIcon: Icons.lock_outline_rounded,
               obscureText: _obscurePassword,
               textInputAction: TextInputAction.done,
+              enabled: !_isLoading,
               suffixIcon: IconButton(
                 icon: Icon(
                   _obscurePassword
@@ -336,9 +367,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   height: 22,
                   child: Checkbox(
                     value: _rememberSession,
-                    onChanged: (val) {
-                      setState(() => _rememberSession = val ?? false);
-                    },
+                    onChanged: _isLoading
+                        ? null
+                        : (val) {
+                            setState(() => _rememberSession = val ?? false);
+                          },
                     activeColor: AppColors.neonPurple,
                     checkColor: AppColors.pureWhite,
                     side: const BorderSide(color: AppColors.mutedText),
@@ -351,13 +384,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text('Remember session', style: textTheme.bodySmall),
                 const Spacer(),
                 TextButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => ForgotPasswordScreen(),
-                      ),
-                    );
-                  },
+                  onPressed: _isLoading
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (context) => ForgotPasswordScreen(),
+                            ),
+                          );
+                        },
                   style: TextButton.styleFrom(
                     padding: EdgeInsets.zero,
                     minimumSize: Size.zero,
