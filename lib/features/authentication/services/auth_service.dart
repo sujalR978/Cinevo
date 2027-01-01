@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:core';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../models/theatre_application_model.dart';
 import '../models/user_model.dart';
 
 class AuthService {
@@ -11,6 +16,46 @@ class AuthService {
   final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
   bool _googleInitialized = false;
 
+  /// Checks whether an email exists in `users` or `theatre_applications`.
+  Future<bool> isEmailRegistered(String email) async {
+    final normalized = email.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+
+    final userQuery = await _firestore
+        .collection('users')
+        .where('email', isEqualTo: normalized)
+        .limit(1)
+        .get();
+    if (userQuery.docs.isNotEmpty) return true;
+
+    final theatreQuery = await _firestore
+        .collection('theatre_applications')
+        .where('businessEmail', isEqualTo: normalized)
+        .limit(1)
+        .get();
+    return theatreQuery.docs.isNotEmpty;
+  }
+
+  /// Sends a password reset email only if the email is registered.
+  Future<void> sendPasswordResetEmail(String email) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    try {
+      final exists = await isEmailRegistered(normalizedEmail);
+      if (!exists) {
+        throw FirebaseAuthException(
+          code: 'user-not-found',
+          message: 'This email is not registered. No reset email was sent.',
+        );
+      }
+      await _auth.sendPasswordResetEmail(email: normalizedEmail);
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_handleAuthException(e));
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('Failed to send reset email: $e');
+    }
+  }
+
   /// Registers a Customer, saves their profile to `users/{uid}`, and sends verification email.
   Future<UserModel> registerCustomer({
     required String fullName,
@@ -18,11 +63,11 @@ class AuthService {
     required String phone,
     required String password,
   }) async {
+    final normalizedEmail = email.trim().toLowerCase();
     try {
-      // 1. Create user in Firebase Authentication
       final UserCredential credential = await _auth
           .createUserWithEmailAndPassword(
-            email: email.trim(),
+            email: normalizedEmail,
             password: password,
           );
 
@@ -31,14 +76,12 @@ class AuthService {
         throw Exception('Failed to create user account.');
       }
 
-      // 2. Update display name in Firebase Auth
       await firebaseUser.updateDisplayName(fullName.trim());
 
-      // 3. Build UserModel
       final UserModel newUser = UserModel(
         uid: firebaseUser.uid,
         fullName: fullName.trim(),
-        email: email.trim(),
+        email: normalizedEmail,
         phone: phone.trim(),
         role: 'customer',
         status: 'active',
@@ -46,13 +89,11 @@ class AuthService {
         createdAt: DateTime.now(),
       );
 
-      // 4. Save to Cloud Firestore FIRST
       await _firestore
           .collection('users')
           .doc(firebaseUser.uid)
           .set(newUser.toMap());
 
-      // 5. Send verification email separately so it doesn't block Firestore
       try {
         await firebaseUser.sendEmailVerification();
       } catch (e) {
@@ -61,9 +102,10 @@ class AuthService {
 
       return newUser;
     } on FirebaseAuthException catch (e) {
-      throw _handleAuthException(e);
+      throw Exception(_handleAuthException(e));
     } catch (e) {
       debugPrint('FIRESTORE ERROR: $e');
+      if (e is Exception) rethrow;
       throw Exception('Registration failed: $e');
     }
   }
@@ -77,7 +119,7 @@ class AuthService {
   }) async {
     try {
       final UserCredential credential = await _auth.signInWithEmailAndPassword(
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         password: password,
       );
 
@@ -88,7 +130,7 @@ class AuthService {
 
       final docRef = _firestore.collection('users').doc(user.uid);
       final doc = await docRef.get();
-      final data = doc.data() ?? {};
+      final data = doc.data() ?? <String, dynamic>{};
 
       final String role = (data['role'] as String? ?? 'customer').trim();
       final String status = (data['status'] as String? ?? 'active').trim();
@@ -101,8 +143,9 @@ class AuthService {
 
       return {'uid': user.uid, 'role': role, 'status': status};
     } on FirebaseAuthException catch (e) {
-      throw _handleAuthException(e);
+      throw Exception(_handleAuthException(e));
     } catch (e) {
+      if (e is Exception) rethrow;
       throw Exception('Sign in failed: $e');
     }
   }
@@ -144,7 +187,7 @@ class AuthService {
         await docRef.set({
           'uid': user.uid,
           'fullName': user.displayName ?? '',
-          'email': user.email ?? '',
+          'email': (user.email ?? '').trim().toLowerCase(),
           'phone': user.phoneNumber ?? '',
           'photoUrl': user.photoURL ?? '',
           'role': 'customer',
@@ -170,12 +213,13 @@ class AuthService {
       return {'role': role, 'isNewUser': isNewUser};
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
-        return null; // User closed the Google popup
+        return null;
       }
       throw Exception('Google sign in failed: ${e.description ?? e.code.name}');
     } on FirebaseAuthException catch (e) {
-      throw _handleAuthException(e);
+      throw Exception(_handleAuthException(e));
     } catch (e) {
+      if (e is Exception) rethrow;
       throw Exception('Google sign in failed: $e');
     }
   }
@@ -191,7 +235,7 @@ class AuthService {
       case 'network-request-failed':
         return 'No internet connection. Please try again.';
       case 'user-not-found':
-        return 'No account found with this email.';
+        return 'This email is not registered. No reset email was sent.';
       case 'wrong-password':
       case 'invalid-credential':
         return 'Invalid email or password.';
@@ -216,26 +260,28 @@ class AuthService {
     }
   }
 
-  /// Registers a Theatre Admin and creates a pending document in `theatre_applications`.
-  /// Returns the generated application summary for `ApplicationUnderReviewScreen`.
+  /// Registers a Theatre Admin, Base64-encodes the optional cinema license PDF
+  /// (<= 700 KB raw so it fits within Firestore's 1 MiB document limit), and
+  /// creates a pending document in `theatre_applications`.
   Future<Map<String, dynamic>?> registerTheatre({
     required String ownerName,
     required String businessEmail,
     required String ownerMobile,
     required String password,
     required String theatreName,
-    required String theatreContact,
-    required String address,
-    required String city,
-    required String state,
-    required String pinCode,
+    required String theatreAddress,
+    double? latitude,
+    double? longitude,
     required int auditoriums,
-    required String gstin,
+    required String licenseOrTaxId,
+    Uint8List? licenseFileBytes,
+    String? licenseFileName,
   }) async {
+    final normalizedEmail = businessEmail.trim().toLowerCase();
     try {
       final UserCredential credential = await _auth
           .createUserWithEmailAndPassword(
-            email: businessEmail.trim(),
+            email: normalizedEmail,
             password: password,
           );
 
@@ -252,18 +298,52 @@ class AuthService {
         debugPrint('Email verification send error: $e');
       }
 
+      String? encodedDocBase64;
+      String? uploadedDocName;
+      String? uploadedDocMimeType;
+
+      if (licenseFileName != null && licenseFileBytes != null) {
+        if (licenseFileBytes.length > 700 * 1024) {
+          throw Exception(
+            'PDF exceeds 700 KB. Please choose a smaller file for Firestore.',
+          );
+        }
+        encodedDocBase64 = base64Encode(licenseFileBytes);
+        uploadedDocName = licenseFileName;
+        uploadedDocMimeType = 'application/pdf';
+      }
+
       final String applicationId =
           'CIN-${firebaseUser.uid.substring(0, 6).toUpperCase()}';
 
-      final UserModel theatreUser = UserModel(
+      final theatreUser = UserModel(
         uid: firebaseUser.uid,
         fullName: ownerName.trim(),
-        email: businessEmail.trim(),
+        email: normalizedEmail,
         phone: ownerMobile.trim(),
-
         role: 'theatre_admin',
         status: 'pending_approval',
         emailVerified: true,
+        createdAt: DateTime.now(),
+      );
+
+      final application = TheatreApplicationModel(
+        uid: firebaseUser.uid,
+        applicationId: applicationId,
+        ownerName: ownerName.trim(),
+        businessEmail: normalizedEmail,
+        ownerMobile: ownerMobile.trim(),
+        theatreName: theatreName.trim(),
+        theatreAddress: theatreAddress.trim(),
+        latitude: latitude,
+        longitude: longitude,
+        auditoriums: auditoriums,
+        licenseOrTaxId: licenseOrTaxId.trim().toUpperCase(),
+        verificationDocBase64: encodedDocBase64,
+        verificationDocName: uploadedDocName,
+        verificationDocMimeType: uploadedDocMimeType,
+        status: 'pending_approval',
+        currentStep: 2,
         createdAt: DateTime.now(),
       );
 
@@ -275,39 +355,24 @@ class AuthService {
       final appRef = _firestore
           .collection('theatre_applications')
           .doc(firebaseUser.uid);
-      batch.set(appRef, {
-        'uid': firebaseUser.uid,
-        'applicationId': applicationId,
-        'ownerName': ownerName.trim(),
-        'businessEmail': businessEmail.trim(),
-        'ownerMobile': ownerMobile.trim(),
-        'theatreName': theatreName.trim(),
-        'theatreContact': theatreContact.trim(),
-        'address': address.trim(),
-        'city': city.trim(),
-        'state': state.trim(),
-        'pinCode': pinCode.trim(),
-        'auditoriums': auditoriums,
-        'gstin': gstin.trim().toUpperCase(),
-        'status': 'pending_approval',
-        'currentStep': 2,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      batch.set(appRef, application.toMap());
 
       await batch.commit();
 
       return {
         'uid': firebaseUser.uid,
         'applicationId': applicationId,
-        'theatreName': theatreName.trim(),
-        'ownerName': ownerName.trim(),
-        'location': '${city.trim()}, ${state.trim()}',
-        'status': 'pending_approval',
-        'currentStep': 2,
+        'theatreName': application.theatreName,
+        'ownerName': application.ownerName,
+        'location': application.theatreAddress,
+        'status': application.status,
+        'currentStep': application.currentStep,
+        'verificationDocName': uploadedDocName,
       };
     } on FirebaseAuthException catch (e) {
-      throw _handleAuthException(e);
+      throw Exception(_handleAuthException(e));
     } catch (e) {
+      if (e is Exception) rethrow;
       throw Exception('Theatre registration failed: $e');
     }
   }
