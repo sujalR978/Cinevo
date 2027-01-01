@@ -1,43 +1,45 @@
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
 import 'package:cinevo/features/admin/admin_homescreen.dart';
 import 'package:cinevo/features/authentication/screens/email_verification_screen.dart';
+import 'package:cinevo/features/authentication/screens/google_map_picker_screen.dart';
 import 'package:cinevo/features/authentication/screens/pending_approval_screen.dart';
 import 'package:cinevo/features/authentication/services/auth_service.dart';
 import 'package:cinevo/features/authentication/services/email_verification_service.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
-import 'package:cinevo/features/authentication/widgets/cinevo_loader.dart';
 import 'package:cinevo/features/authentication/widgets/cinevo_loader_registration.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 
 class PartnerTheatreCard extends StatefulWidget {
   final ValueChanged<bool>? onLoadingChanged;
-  const PartnerTheatreCard({super.key, this.onSubmit, this.onLoadingChanged});
-
-  /// Optional callback fired when all required fields are valid.
   final Future<void> Function({
     required String ownerName,
     required String businessEmail,
     required String ownerMobile,
     required String password,
     required String theatreName,
-    required String theatreContact,
-    required String address,
-    required String city,
-    required String state,
-    required String pinCode,
+    required String theatreAddress,
+    double? latitude,
+    double? longitude,
     required int auditoriums,
-    required String gstin,
+    required String licenseOrTaxId,
   })?
   onSubmit;
+
+  const PartnerTheatreCard({super.key, this.onSubmit, this.onLoadingChanged});
 
   @override
   State<PartnerTheatreCard> createState() => _PartnerTheatreCardState();
 }
 
 class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
+  static const int _maxPdfBytes =
+      700 * 1024; // ~700 KB raw -> ~933 KB Base64 (< 1 MiB)
+
   final _formKey = GlobalKey<FormState>();
   final AuthService _authService = AuthService();
 
@@ -48,19 +50,31 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  // Theatre & Location controllers
+  // Theatre information controllers
   final _theatreNameController = TextEditingController();
-  final _theatreContactController = TextEditingController();
   final _addressController = TextEditingController();
-  final _cityController = TextEditingController();
-  final _stateController = TextEditingController();
-  final _pinCodeController = TextEditingController();
   final _auditoriumsController = TextEditingController();
-  final _gstinController = TextEditingController();
+  final _licenseTaxIdController = TextEditingController();
+
+  double? _selectedLatitude;
+  double? _selectedLongitude;
+
+  String? _licenseFileName;
+  Uint8List? _licenseFileBytes;
+  int? _licenseFileBytesCount;
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _isLoading = false;
+
+  bool get _isLicenseOverLimit =>
+      _licenseFileBytesCount != null && _licenseFileBytesCount! > _maxPdfBytes;
+
+  int? get _estimatedBase64Bytes => _licenseFileBytesCount == null
+      ? null
+      : ((_licenseFileBytesCount! * 4) / 3).ceil();
+
+  String _formatKb(int bytes) => '${(bytes / 1024).toStringAsFixed(0)} KB';
 
   @override
   void dispose() {
@@ -70,13 +84,9 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     _theatreNameController.dispose();
-    _theatreContactController.dispose();
     _addressController.dispose();
-    _cityController.dispose();
-    _stateController.dispose();
-    _pinCodeController.dispose();
     _auditoriumsController.dispose();
-    _gstinController.dispose();
+    _licenseTaxIdController.dispose();
     super.dispose();
   }
 
@@ -102,6 +112,66 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
       );
   }
 
+  Future<void> _handleChooseLocationFromGoogle() async {
+    final result = await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => GoogleMapPickerScreen(
+          initialLat: _selectedLatitude,
+          initialLng: _selectedLongitude,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    final pickedAddress = (result['address'] ?? '').toString().trim();
+    final pickedLat = (result['lat'] as num?)?.toDouble();
+    final pickedLng = (result['lng'] as num?)?.toDouble();
+
+    setState(() {
+      if (pickedAddress.isNotEmpty) {
+        _addressController.text = pickedAddress;
+      }
+      _selectedLatitude = pickedLat;
+      _selectedLongitude = pickedLng;
+    });
+  }
+
+  Future<void> _handlePickLicensePdf() async {
+    try {
+      final PlatformFile? picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+      );
+
+      if (!mounted) return;
+      if (picked == null) return;
+
+      final int? size = picked.lengthSync() ?? await picked.length();
+      final Uint8List bytes = await picked.readAsBytes();
+
+      if (!mounted) return;
+      if (size == null) {
+        _showSnackBar('Could not determine PDF size. Please pick again.');
+        return;
+      }
+
+      setState(() {
+        _licenseFileName = picked.name;
+        _licenseFileBytes = size <= _maxPdfBytes ? bytes : null;
+        _licenseFileBytesCount = size;
+      });
+
+      if (size > _maxPdfBytes) {
+        _showSnackBar(
+          'PDF is ${_formatKb(size)}. Max allowed for Firestore is 700 KB.',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showSnackBar('Could not pick PDF: $e');
+    }
+  }
+
   Future<void> _showMailSentDialog(String email) async {
     if (!mounted) return;
 
@@ -120,7 +190,6 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
           }
         }
 
-        // Safety fallback: if Lottie fails to load / finish, close after 3 sec
         Future.delayed(const Duration(seconds: 3), closeDialog);
 
         return PopScope(
@@ -133,37 +202,36 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
 
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_isLicenseOverLimit) {
+      _showSnackBar('PDF exceeds 700 KB. Please choose a smaller file.');
+      return;
+    }
     if (_isLoading) return;
 
     _setLoading(true);
     try {
       final ownerName = _ownerNameController.text.trim();
-      final businessEmail = _businessEmailController.text.trim();
+      final businessEmail = _businessEmailController.text.trim().toLowerCase();
       final ownerMobile = _ownerMobileController.text.trim();
       final password = _passwordController.text;
       final theatreName = _theatreNameController.text.trim();
-      final theatreContact = _theatreContactController.text.trim();
       final address = _addressController.text.trim();
-      final city = _cityController.text.trim();
-      final state = _stateController.text.trim();
-      final pinCode = _pinCodeController.text.trim();
       final auditoriums = int.parse(_auditoriumsController.text.trim());
-      final gstin = _gstinController.text.trim().toUpperCase();
+      final licenseOrTaxId = _licenseTaxIdController.text.trim().toUpperCase();
 
-      // 1. Register theatre in Firebase Auth + Firestore to get the uid
       final appData = await _authService.registerTheatre(
         ownerName: ownerName,
         businessEmail: businessEmail,
         ownerMobile: ownerMobile,
         password: password,
         theatreName: theatreName,
-        theatreContact: theatreContact,
-        address: address,
-        city: city,
-        state: state,
-        pinCode: pinCode,
+        theatreAddress: address,
+        latitude: _selectedLatitude,
+        longitude: _selectedLongitude,
         auditoriums: auditoriums,
-        gstin: gstin,
+        licenseOrTaxId: licenseOrTaxId,
+        licenseFileBytes: _licenseFileBytes,
+        licenseFileName: _licenseFileBytes != null ? _licenseFileName : null,
       );
 
       if (appData == null) {
@@ -172,7 +240,6 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
 
       final String uid = appData['uid'] as String;
 
-      // 2. Send 6-digit OTP to the business email
       await EmailVerificationService().sendOtp(
         uid: uid,
         email: businessEmail,
@@ -182,12 +249,9 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
       if (!mounted) return;
       _setLoading(false);
 
-      // 3. Show Mail Sent dialog
       await _showMailSentDialog(businessEmail);
-
       if (!mounted) return;
 
-      // 4. Navigate to VerifyEmailScreen, then to ApplicationUnderReviewScreen
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -270,6 +334,162 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _buildPdfSizeMeter(TextTheme textTheme) {
+    final rawBytes = _licenseFileBytesCount ?? 0;
+    final ratio = (rawBytes / _maxPdfBytes).clamp(0.0, 1.0);
+    final overLimit = _isLicenseOverLimit;
+
+    final barColor = overLimit
+        ? AppColors.errorDark
+        : ratio > 0.85
+        ? AppColors.warningContainer
+        : AppColors.neonPurple;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Text(
+              _licenseFileBytesCount == null
+                  ? '0 KB / 700 KB limit'
+                  : '${_formatKb(rawBytes)} / 700 KB',
+              style: textTheme.labelSmall?.copyWith(
+                color: overLimit ? AppColors.errorDark : AppColors.pureWhite,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              overLimit
+                  ? 'Rejected (over limit)'
+                  : _estimatedBase64Bytes != null
+                  ? '~${_formatKb(_estimatedBase64Bytes!)} encoded'
+                  : 'Base64 fits < 1 MiB doc',
+              style: textTheme.labelSmall?.copyWith(
+                color: overLimit ? AppColors.errorDark : AppColors.mutedText,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: _licenseFileBytesCount == null ? 0 : ratio,
+            minHeight: 7,
+            backgroundColor: AppColors.deepNavy,
+            valueColor: AlwaysStoppedAnimation<Color>(barColor),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          overLimit
+              ? 'Firestore documents cap at 1 MiB. Base64 adds ~33% overhead, so PDFs over 700 KB are rejected.'
+              : 'Operating permit or GST certificate · Max 700 KB (Firestore Base64)',
+          style: textTheme.bodySmall?.copyWith(
+            color: overLimit ? AppColors.errorDark : AppColors.mutedText,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPdfUploadBox(TextTheme textTheme) {
+    final hasFile = _licenseFileName != null;
+    final overLimit = _isLicenseOverLimit;
+
+    return InkWell(
+      onTap: _isLoading ? null : _handlePickLicensePdf,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.cardBlue.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: overLimit
+                ? AppColors.errorDark
+                : hasFile
+                ? AppColors.neonPurple
+                : AppColors.cardBorderGlow.withValues(alpha: 0.45),
+            width: 1.2,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppColors.tertiaryContainer.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    hasFile
+                        ? Icons.picture_as_pdf_rounded
+                        : Icons.upload_file_rounded,
+                    color: overLimit
+                        ? AppColors.errorDark
+                        : AppColors.softLavender,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        hasFile
+                            ? _licenseFileName!
+                            : 'Upload cinema license (PDF)',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: AppColors.pureWhite,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        hasFile
+                            ? 'Tap to replace file'
+                            : 'Tap to select a PDF file',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: AppColors.mutedText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (hasFile)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: AppColors.mutedText,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _licenseFileName = null;
+                        _licenseFileBytes = null;
+                        _licenseFileBytesCount = null;
+                      });
+                    },
+                  ),
+              ],
+            ),
+            _buildPdfSizeMeter(textTheme),
+          ],
+        ),
+      ),
     );
   }
 
@@ -458,13 +678,13 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
             const SizedBox(height: 22),
             const Divider(color: Color.fromARGB(255, 255, 255, 255), height: 1),
             const SizedBox(height: 22),
-            _buildSectionTitle('THEATRE & LOCATION', textTheme),
+            _buildSectionTitle('THEATRE INFORMATION', textTheme),
             const SizedBox(height: 14),
-            _buildFieldLabel('Theatre Name *', textTheme),
+            _buildFieldLabel('Theatre name', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
               controller: _theatreNameController,
-              hintText: 'Grand Lumiere Multiplex',
+              hintText: 'Aurora IMAX & Multiplex',
               prefixIcon: Icons.movie_outlined,
               textInputAction: TextInputAction.next,
               validator: (value) {
@@ -475,32 +695,13 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
               },
             ),
             const SizedBox(height: 16),
-            _buildFieldLabel('Theatre Contact Number *', textTheme),
-            const SizedBox(height: 8),
-            CinevoTextField(
-              controller: _theatreContactController,
-              hintText: '+91 22 4012 8899',
-              prefixIcon: Icons.call_outlined,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Please enter theatre contact number';
-                }
-                final digits = value.replaceAll(RegExp(r'\D'), '');
-                if (digits.length < 10) {
-                  return 'Please enter a valid contact number';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 16),
-            _buildFieldLabel('Full Theatre Address *', textTheme),
+            _buildFieldLabel('Theatre address', textTheme),
             const SizedBox(height: 8),
             CinevoTextField(
               controller: _addressController,
-              hintText: 'Plot 14, Linking Road, Bandra West',
+              hintText: '42 MG Road, Indiranagar, Bengaluru 560038',
               prefixIcon: Icons.location_on_outlined,
+              maxLines: 3,
               textInputAction: TextInputAction.next,
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
@@ -509,57 +710,43 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                 return null;
               },
             ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildFieldLabel('City *', textTheme),
-                      const SizedBox(height: 8),
-                      CinevoTextField(
-                        controller: _cityController,
-                        hintText: 'Mumbai',
-                        prefixIcon: Icons.location_city_outlined,
-                        textInputAction: TextInputAction.next,
-                        showSuccessIcon: false,
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Required';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                  ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _isLoading ? null : _handleChooseLocationFromGoogle,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.softLavender,
+                side: BorderSide(
+                  color: AppColors.neonPurple.withValues(alpha: 0.65),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildFieldLabel('State *', textTheme),
-                      const SizedBox(height: 8),
-                      CinevoTextField(
-                        controller: _stateController,
-                        hintText: 'Maharashtra',
-                        prefixIcon: Icons.map_outlined,
-                        textInputAction: TextInputAction.next,
-                        showSuccessIcon: false,
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Required';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                  ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ],
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+              ),
+              icon: const Icon(Icons.map_outlined, size: 18),
+              label: Text(
+                _selectedLatitude != null && _selectedLongitude != null
+                    ? 'Location selected • Change on Google Maps'
+                    : 'Choose location from Google',
+                style: textTheme.labelMedium?.copyWith(
+                  color: AppColors.softLavender,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
+            if (_selectedLatitude != null && _selectedLongitude != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Lat: ${_selectedLatitude!.toStringAsFixed(5)}, '
+                'Lng: ${_selectedLongitude!.toStringAsFixed(5)}',
+                style: textTheme.bodySmall?.copyWith(
+                  color: AppColors.mutedText,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -568,39 +755,11 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildFieldLabel('PIN Code *', textTheme),
-                      const SizedBox(height: 8),
-                      CinevoTextField(
-                        controller: _pinCodeController,
-                        hintText: '400050',
-                        prefixIcon: Icons.pin_drop_outlined,
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.next,
-                        showSuccessIcon: false,
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Required';
-                          }
-                          if (!RegExp(r'^\d{6}$').hasMatch(value.trim())) {
-                            return '6-digit PIN';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildFieldLabel('Auditoriums *', textTheme),
+                      _buildFieldLabel('Auditoriums', textTheme),
                       const SizedBox(height: 8),
                       CinevoTextField(
                         controller: _auditoriumsController,
-                        hintText: '6',
-                        prefixIcon: Icons.meeting_room_outlined,
+                        hintText: '4',
                         keyboardType: TextInputType.number,
                         textInputAction: TextInputAction.next,
                         showSuccessIcon: false,
@@ -615,26 +774,34 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                     ],
                   ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildFieldLabel('License / Tax ID', textTheme),
+                      const SizedBox(height: 8),
+                      CinevoTextField(
+                        controller: _licenseTaxIdController,
+                        hintText: 'CIN-KA-8842',
+                        textInputAction: TextInputAction.done,
+                        showSuccessIcon: false,
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Required';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 16),
-            _buildFieldLabel('GSTIN', textTheme, isOptional: true),
-            const SizedBox(height: 8),
-            CinevoTextField(
-              controller: _gstinController,
-              hintText: '27AABCU9603R1ZM',
-              prefixIcon: Icons.receipt_long_outlined,
-              textInputAction: TextInputAction.done,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return null;
-                }
-                if (value.trim().length != 15) {
-                  return 'GSTIN must be 15 characters';
-                }
-                return null;
-              },
-            ),
+            const SizedBox(height: 22),
+            _buildSectionTitle('VERIFICATION DOCUMENTS', textTheme),
+            const SizedBox(height: 12),
+            _buildPdfUploadBox(textTheme),
             const SizedBox(height: 22),
             SizedBox(
               width: double.infinity,
@@ -652,7 +819,9 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                   ],
                 ),
                 child: ElevatedButton(
-                  onPressed: _isLoading ? null : _handleSubmit,
+                  onPressed: (_isLoading || _isLicenseOverLimit)
+                      ? null
+                      : _handleSubmit,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.transparent,
                     shadowColor: AppColors.transparent,
