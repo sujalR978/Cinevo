@@ -139,7 +139,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   String _formatVerificationError(Object error) {
     final raw = error.toString().replaceFirst('Exception: ', '');
     if (raw.contains('permission-denied')) {
-      return 'Firestore blocked OTP verification. Publish read/write rules for email_otps (and avoid updating users while signed out).';
+      return 'Firestore blocked saving your data. Please check your Firestore rules.';
     }
     return 'Verification error: $raw';
   }
