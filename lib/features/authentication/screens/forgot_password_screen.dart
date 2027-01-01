@@ -1,13 +1,9 @@
 import 'dart:ui';
 
 import 'package:cinevo/core/theme/app_colors.dart';
-import 'package:cinevo/features/authentication/screens/email_verification_screen.dart';
-import 'package:cinevo/features/authentication/screens/login_screen.dart';
-import 'package:cinevo/features/authentication/screens/reset_password_screen.dart';
-import 'package:cinevo/features/authentication/services/email_verification_service.dart';
+import 'package:cinevo/features/authentication/services/auth_service.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
 import 'package:cinevo/features/authentication/widgets/lottie_dots_background.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 
@@ -22,6 +18,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
     with TickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
+  final _authService = AuthService();
   bool _isLoading = false;
 
   @override
@@ -53,8 +50,33 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
       );
   }
 
-  /// Plays Verification_code.json Lottie animation in a glassmorphic dialog
-  Future<void> _showOtpSentDialog(String email) async {
+  Future<void> _handleSendResetLink() async {
+    _hideKeyboard();
+    if (!_formKey.currentState!.validate()) return;
+
+    final email = _emailController.text.trim().toLowerCase();
+    setState(() => _isLoading = true);
+
+    try {
+      await _authService.sendPasswordResetEmail(email);
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      await _showResetEmailSentDialog(email);
+      if (!mounted) return;
+
+      Navigator.of(context).pop(email);
+    } catch (e) {
+      final message = e.toString().replaceFirst('Exception: ', '');
+      _showSnackBar(message);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Plays Verification_code.json Lottie animation in a glassmorphic dialog.
+  Future<void> _showResetEmailSentDialog(String email) async {
     if (!mounted) return;
     final animController = AnimationController(vsync: this);
 
@@ -106,7 +128,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'OTP Sent!',
+                      'Reset Link Sent!',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: AppColors.pureWhite,
@@ -116,7 +138,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Check $email for your 6-digit code',
+                      'Check $email (and spam folder) to set a new password',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: AppColors.mutedText,
@@ -133,84 +155,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
     );
 
     animController.dispose();
-  }
-
-  Future<void> _handleSendOtp() async {
-    _hideKeyboard();
-    if (!_formKey.currentState!.validate()) return;
-
-    final email = _emailController.text.trim();
-    // Safe doc ID key without needing an unauthenticated Firestore `users` read
-    final String resetUid =
-        'reset_${email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
-    final String displayName = email.split('@').first;
-
-    setState(() => _isLoading = true);
-
-    try {
-      // 1. Send 6-digit OTP via EmailJS
-      await EmailVerificationService().sendOtp(
-        uid: resetUid,
-        email: email,
-        fullName: displayName,
-      );
-
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-
-      // 2. Play Verification_code.json Lottie dialog
-      await _showOtpSentDialog(email);
-      if (!mounted) return;
-
-      // 3. Navigate to VerifyEmailScreen
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (verifyContext) => VerifyEmailScreen(
-            email: email,
-            initialMessage: 'OTP sent to $email',
-            onVerifyCode: (code) => EmailVerificationService().verifyOtp(
-              uid: resetUid,
-              enteredCode: code,
-              updateUserDoc: false,
-            ),
-            onResendEmail: () => EmailVerificationService().sendOtp(
-              uid: resetUid,
-              email: email,
-              fullName: displayName,
-            ),
-            onVerified: () {
-              // 4. After OTP is verified, redirect to SetNewPasswordScreen
-              Navigator.pushReplacement(
-                verifyContext,
-                MaterialPageRoute(
-                  builder: (resetContext) => SetNewPasswordScreen(
-                    email: email,
-                    onUpdatePassword: (newPassword) async {
-                      await FirebaseAuth.instance.sendPasswordResetEmail(
-                        email: email,
-                      );
-                      return true;
-                    },
-                    onReturnToSignIn: () {
-                      Navigator.pushAndRemoveUntil(
-                        resetContext,
-                        MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        (route) => false,
-                      );
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      );
-    } catch (e) {
-      _showSnackBar(e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
   }
 
   @override
@@ -258,7 +202,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
     );
   }
 
-  /// Glassmorphic capsule header with back button & centered CINEVO brand
   Widget _buildCapsuleHeader(TextTheme textTheme) {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
@@ -358,7 +301,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
     );
   }
 
-  /// Glassmorphic Forgot Password card
   Widget _buildGlassCard(TextTheme textTheme) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
@@ -421,7 +363,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Enter your registered email address and we will send a 6-digit OTP to verify your account.',
+                  'Enter your registered email address and we will send a secure link to reset your password.',
                   textAlign: TextAlign.center,
                   style: textTheme.bodyMedium?.copyWith(
                     color: AppColors.mutedText,
@@ -467,7 +409,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                       ],
                     ),
                     child: ElevatedButton(
-                      onPressed: _isLoading ? null : _handleSendOtp,
+                      onPressed: _isLoading ? null : _handleSendResetLink,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.transparent,
                         shadowColor: AppColors.transparent,
@@ -489,7 +431,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text(
-                                  'Send OTP',
+                                  'Send Reset Link',
                                   style: textTheme.labelLarge?.copyWith(
                                     color: AppColors.pureWhite,
                                     fontWeight: FontWeight.w600,
@@ -537,7 +479,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
         ),
         const SizedBox(height: 6),
         Text(
-          'OTPs expire in a few minutes',
+          'Check spam or promotions if you don’t see the email',
           textAlign: TextAlign.center,
           style: textTheme.bodySmall?.copyWith(color: AppColors.mutedText),
         ),
