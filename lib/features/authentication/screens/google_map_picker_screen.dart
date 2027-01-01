@@ -1,7 +1,8 @@
 import 'package:cinevo/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 
 class GoogleMapPickerScreen extends StatefulWidget {
   final double? initialLat;
@@ -16,9 +17,9 @@ class GoogleMapPickerScreen extends StatefulWidget {
 class _GoogleMapPickerScreenState extends State<GoogleMapPickerScreen> {
   static const LatLng _defaultCenter = LatLng(23.0225, 72.5714); // Ahmedabad
 
-  GoogleMapController? _mapController;
+  final MapController _mapController = MapController();
   late LatLng _selectedLatLng;
-  String _resolvedAddress = 'Move the map or tap to select theatre location';
+  String _resolvedAddress = 'Tap anywhere on the map to pick location';
   bool _isGeocoding = false;
 
   @override
@@ -28,12 +29,6 @@ class _GoogleMapPickerScreenState extends State<GoogleMapPickerScreen> {
         ? LatLng(widget.initialLat!, widget.initialLng!)
         : _defaultCenter;
     _reverseGeocode(_selectedLatLng);
-  }
-
-  @override
-  void dispose() {
-    _mapController?.dispose();
-    super.dispose();
   }
 
   Future<void> _reverseGeocode(LatLng target) async {
@@ -71,9 +66,9 @@ class _GoogleMapPickerScreenState extends State<GoogleMapPickerScreen> {
     }
   }
 
-  void _onMapTap(LatLng latLng) {
+  void _onMapTap(TapPosition tapPosition, LatLng latLng) {
     setState(() => _selectedLatLng = latLng);
-    _mapController?.animateCamera(CameraUpdate.newLatLng(latLng));
+    _mapController.move(latLng, _mapController.camera.zoom);
     _reverseGeocode(latLng);
   }
 
@@ -92,30 +87,37 @@ class _GoogleMapPickerScreenState extends State<GoogleMapPickerScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.deepNavy,
         foregroundColor: AppColors.pureWhite,
-        title: const Text('Choose Location from Google'),
+        title: const Text('Choose Theatre Location'),
       ),
       body: Stack(
         children: [
-          GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: _selectedLatLng,
-              zoom: 15,
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _selectedLatLng,
+              initialZoom: 14,
+              onTap: _onMapTap,
             ),
-            myLocationEnabled: true,
-            myLocationButtonEnabled: true,
-            onMapCreated: (controller) => _mapController = controller,
-            onTap: _onMapTap,
-            markers: {
-              Marker(
-                markerId: const MarkerId('theatre_pin'),
-                position: _selectedLatLng,
-                draggable: true,
-                onDragEnd: (newPos) {
-                  setState(() => _selectedLatLng = newPos);
-                  _reverseGeocode(newPos);
-                },
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.example.cinevo',
               ),
-            },
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _selectedLatLng,
+                    width: 44,
+                    height: 44,
+                    child: const Icon(
+                      Icons.location_on_rounded,
+                      color: AppColors.neonPurple,
+                      size: 42,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
           Positioned(
             left: 16,
