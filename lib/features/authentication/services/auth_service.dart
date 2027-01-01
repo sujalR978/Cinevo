@@ -263,119 +263,6 @@ class AuthService {
   /// Registers a Theatre Admin, Base64-encodes the optional cinema license PDF
   /// (<= 700 KB raw so it fits within Firestore's 1 MiB document limit), and
   /// creates a pending document in `theatre_applications`.
-  Future<Map<String, dynamic>?> registerTheatre({
-    required String ownerName,
-    required String businessEmail,
-    required String ownerMobile,
-    required String password,
-    required String theatreName,
-    required String theatreAddress,
-    double? latitude,
-    double? longitude,
-    required int auditoriums,
-    required String licenseOrTaxId,
-    Uint8List? licenseFileBytes,
-    String? licenseFileName,
-  }) async {
-    final normalizedEmail = businessEmail.trim().toLowerCase();
-    try {
-      final UserCredential credential = await _auth
-          .createUserWithEmailAndPassword(
-            email: normalizedEmail,
-            password: password,
-          );
-
-      final User? firebaseUser = credential.user;
-      if (firebaseUser == null) {
-        throw Exception('Failed to create theatre account.');
-      }
-
-      await firebaseUser.updateDisplayName(ownerName.trim());
-
-      try {
-        await firebaseUser.sendEmailVerification();
-      } catch (e) {
-        debugPrint('Email verification send error: $e');
-      }
-
-      String? encodedDocBase64;
-      String? uploadedDocName;
-      String? uploadedDocMimeType;
-
-      if (licenseFileName != null && licenseFileBytes != null) {
-        if (licenseFileBytes.length > 700 * 1024) {
-          throw Exception(
-            'PDF exceeds 700 KB. Please choose a smaller file for Firestore.',
-          );
-        }
-        encodedDocBase64 = base64Encode(licenseFileBytes);
-        uploadedDocName = licenseFileName;
-        uploadedDocMimeType = 'application/pdf';
-      }
-
-      final String applicationId =
-          'CIN-${firebaseUser.uid.substring(0, 6).toUpperCase()}';
-
-      final theatreUser = UserModel(
-        uid: firebaseUser.uid,
-        fullName: ownerName.trim(),
-        email: normalizedEmail,
-        phone: ownerMobile.trim(),
-        role: 'theatre_admin',
-        status: 'pending_approval',
-        emailVerified: true,
-        createdAt: DateTime.now(),
-      );
-
-      final application = TheatreApplicationModel(
-        uid: firebaseUser.uid,
-        applicationId: applicationId,
-        ownerName: ownerName.trim(),
-        businessEmail: normalizedEmail,
-        ownerMobile: ownerMobile.trim(),
-        theatreName: theatreName.trim(),
-        theatreAddress: theatreAddress.trim(),
-        latitude: latitude,
-        longitude: longitude,
-        auditoriums: auditoriums,
-        licenseOrTaxId: licenseOrTaxId.trim().toUpperCase(),
-        verificationDocBase64: encodedDocBase64,
-        verificationDocName: uploadedDocName,
-        verificationDocMimeType: uploadedDocMimeType,
-        status: 'pending_approval',
-        currentStep: 2,
-        createdAt: DateTime.now(),
-      );
-
-      final WriteBatch batch = _firestore.batch();
-
-      final userRef = _firestore.collection('users').doc(firebaseUser.uid);
-      batch.set(userRef, theatreUser.toMap());
-
-      final appRef = _firestore
-          .collection('theatre_applications')
-          .doc(firebaseUser.uid);
-      batch.set(appRef, application.toMap());
-
-      await batch.commit();
-
-      return {
-        'uid': firebaseUser.uid,
-        'applicationId': applicationId,
-        'theatreName': application.theatreName,
-        'ownerName': application.ownerName,
-        'location': application.theatreAddress,
-        'status': application.status,
-        'currentStep': application.currentStep,
-        'verificationDocName': uploadedDocName,
-      };
-    } on FirebaseAuthException catch (e) {
-      throw Exception(_handleAuthException(e));
-    } catch (e) {
-      if (e is Exception) rethrow;
-      throw Exception('Theatre registration failed: $e');
-    }
-  }
 
   /// Fetches the theatre admin's current application status from Firestore.
   Future<Map<String, dynamic>?> getTheatreApplication(String uid) async {
@@ -388,6 +275,185 @@ class AuthService {
     } catch (e) {
       debugPrint('Error fetching theatre application: $e');
       return null;
+    }
+  }
+
+  /// Registers one Theatre Admin account with multiple theatres.
+  ///
+  /// Each theatre is saved as a separate document:
+  /// theatre_applications/{uid}/theatres/{theatreId}
+  ///
+  /// Expected theatre map:
+  /// {
+  ///   'theatreName': 'Grand Cinema',
+  ///   'theatreAddress': 'Ahmedabad, Gujarat',
+  ///   'latitude': 23.0225,       // optional
+  ///   'longitude': 72.5714,      // optional
+  ///   'auditoriums': [
+  ///     {'name': 'Screen 1', 'capacity': 150},
+  ///     {'name': 'Screen 2', 'capacity': 100},
+  ///   ],
+  ///   'licenseOrTaxId': 'ABC123',
+  ///   'licenseFileBytes': Uint8List(...), // optional
+  ///   'licenseFileName': 'license.pdf',   // optional
+  /// }
+  Future<Map<String, dynamic>> registerTheatre({
+    required String ownerName,
+    required String businessEmail,
+    required String ownerMobile,
+    required String password,
+    required List<Map<String, dynamic>> theatres,
+  }) async {
+    final normalizedEmail = businessEmail.trim().toLowerCase();
+
+    if (theatres.isEmpty) {
+      throw Exception('Please add at least one theatre.');
+    }
+
+    if (theatres.length > 490) {
+      throw Exception('Too many theatres in one registration.');
+    }
+
+    try {
+      // 1. Create only ONE Firebase account for the admin.
+      final UserCredential credential = await _auth
+          .createUserWithEmailAndPassword(
+            email: normalizedEmail,
+            password: password,
+          );
+
+      final User? firebaseUser = credential.user;
+
+      if (firebaseUser == null) {
+        throw Exception('Failed to create theatre admin account.');
+      }
+
+      await firebaseUser.updateDisplayName(ownerName.trim());
+
+      try {
+        await firebaseUser.sendEmailVerification();
+      } catch (e) {
+        debugPrint('Email verification send error: $e');
+      }
+
+      final String uid = firebaseUser.uid;
+      final String applicationId = 'CIN-${uid.substring(0, 6).toUpperCase()}';
+
+      // 2. Create the admin profile.
+      final theatreUser = UserModel(
+        uid: uid,
+        fullName: ownerName.trim(),
+        email: normalizedEmail,
+        phone: ownerMobile.trim(),
+        role: 'theatre_admin',
+        status: 'pending_approval',
+        emailVerified: false,
+        createdAt: DateTime.now(),
+      );
+
+      final WriteBatch batch = _firestore.batch();
+
+      final userRef = _firestore.collection('users').doc(uid);
+      batch.set(userRef, theatreUser.toMap());
+
+      // 3. Create the main application document.
+      final applicationRef = _firestore
+          .collection('theatre_applications')
+          .doc(uid);
+
+      batch.set(applicationRef, {
+        'uid': uid,
+        'applicationId': applicationId,
+        'ownerName': ownerName.trim(),
+        'businessEmail': normalizedEmail,
+        'ownerMobile': ownerMobile.trim(),
+        'totalTheatres': theatres.length,
+        'status': 'pending_approval',
+        'currentStep': 2,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      // 4. Save every theatre as a separate document.
+      final theatresCollection = applicationRef.collection('theatres');
+
+      final List<String> registeredTheatreIds = [];
+
+      for (int i = 0; i < theatres.length; i++) {
+        final theatre = theatres[i];
+
+        final String theatreName = (theatre['theatreName'] ?? '')
+            .toString()
+            .trim();
+
+        final String theatreAddress = (theatre['theatreAddress'] ?? '')
+            .toString()
+            .trim();
+
+        if (theatreName.isEmpty || theatreAddress.isEmpty) {
+          throw Exception(
+            'Please enter the name and address for Theatre ${i + 1}.',
+          );
+        }
+
+        final auditoriumList = (theatre['auditoriums'] as List<dynamic>?) ?? [];
+
+        final Uint8List? licenseBytes =
+            theatre['licenseFileBytes'] as Uint8List?;
+
+        final String? licenseName = theatre['licenseFileName'] as String?;
+
+        if (licenseBytes != null && licenseBytes.length > 700 * 1024) {
+          throw Exception('The license PDF for $theatreName exceeds 700 KB.');
+        }
+
+        final String? encodedLicense = licenseBytes == null
+            ? null
+            : base64Encode(licenseBytes);
+
+        final String theatreId = theatresCollection.doc().id;
+        registeredTheatreIds.add(theatreId);
+
+        final theatreRef = theatresCollection.doc(theatreId);
+
+        batch.set(theatreRef, {
+          'theatreId': theatreId,
+          'uid': uid,
+          'theatreName': theatreName,
+          'theatreAddress': theatreAddress,
+          'latitude': theatre['latitude'],
+          'longitude': theatre['longitude'],
+          'auditoriums': auditoriumList,
+          'licenseOrTaxId': (theatre['licenseOrTaxId'] ?? '')
+              .toString()
+              .trim()
+              .toUpperCase(),
+          'verificationDocBase64': encodedLicense,
+          'verificationDocName': licenseName,
+          'verificationDocMimeType': encodedLicense == null
+              ? null
+              : 'application/pdf',
+          'status': 'pending_approval',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+
+      // 5. Save all documents together.
+      await batch.commit();
+
+      return {
+        'uid': uid,
+        'applicationId': applicationId,
+        'ownerName': ownerName.trim(),
+        'totalTheatres': theatres.length,
+        'theatreIds': registeredTheatreIds,
+        'status': 'pending_approval',
+        'currentStep': 2,
+      };
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_handleAuthException(e));
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('Theatre registration failed: $e');
     }
   }
 }
