@@ -1,35 +1,48 @@
 import 'package:cinevo/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class CinevoTextField extends StatefulWidget {
   const CinevoTextField({
     super.key,
     required this.controller,
     required this.hintText,
-    required this.prefixIcon,
+    this.prefixIcon,
     this.validator,
     this.obscureText = false,
     this.keyboardType,
     this.textInputAction,
     this.suffixIcon,
     this.onChanged,
+    this.inputFormatters,
+    this.textCapitalization = TextCapitalization.none,
     this.showSuccessIcon = true,
     this.maxLines = 1,
+    this.minLines,
     this.enabled = true,
+    this.readOnly = false,
+    this.onTap,
+    this.fillColor,
   });
 
   final TextEditingController controller;
   final String hintText;
-  final IconData prefixIcon;
+  final IconData? prefixIcon;
   final String? Function(String?)? validator;
   final bool obscureText;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final Widget? suffixIcon;
   final ValueChanged<String>? onChanged;
+  final List<TextInputFormatter>? inputFormatters;
+  final TextCapitalization textCapitalization;
   final bool showSuccessIcon;
   final int maxLines;
+  final int? minLines;
   final bool enabled;
+  final bool readOnly;
+  final VoidCallback? onTap;
+  final Color? fillColor;
 
   @override
   State<CinevoTextField> createState() => _CinevoTextFieldState();
@@ -49,28 +62,53 @@ class _CinevoTextFieldState extends State<CinevoTextField> {
   bool get _isSuccess =>
       _hasInteracted &&
       _errorText == null &&
-      widget.controller.text.isNotEmpty &&
+      widget.controller.text.trim().isNotEmpty &&
       widget.validator != null;
 
   @override
   void initState() {
     super.initState();
     _focusNode.addListener(_onFocusChange);
+    widget.controller.addListener(_onTextChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant CinevoTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      widget.controller.addListener(_onTextChanged);
+    }
   }
 
   @override
   void dispose() {
     _focusNode.removeListener(_onFocusChange);
+    widget.controller.removeListener(_onTextChanged);
     _focusNode.dispose();
     super.dispose();
   }
 
   void _onFocusChange() {
-    setState(() => _isFocused = _focusNode.hasFocus);
+    final wasFocused = _isFocused;
+    final nowFocused = _focusNode.hasFocus;
+    if (wasFocused && !nowFocused && widget.controller.text.isNotEmpty) {
+      _runValidation(widget.controller.text);
+    } else if (mounted) {
+      setState(() => _isFocused = nowFocused);
+    }
+  }
+
+  void _onTextChanged() {
+    // Keeps success/error border states accurate when text is set programmatically
+    // (e.g., from the Google Maps picker).
+    if (!_hasInteracted && widget.controller.text.isEmpty) return;
+    if (mounted) setState(() {});
   }
 
   void _runValidation(String value) {
     final result = widget.validator?.call(value);
+    if (!mounted) return;
     setState(() {
       _hasInteracted = true;
       _errorText = result;
@@ -87,8 +125,9 @@ class _CinevoTextFieldState extends State<CinevoTextField> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final effectiveMaxLines = widget.obscureText ? 1 : widget.maxLines;
 
-    // Priority: Error (red) -> Success (green) -> Focused (neonPurple) -> Default
+    // Priority: Error -> Success -> Focused -> Default
     final Color activeBorderColor = _hasError
         ? _errorColor
         : _isSuccess
@@ -119,8 +158,13 @@ class _CinevoTextFieldState extends State<CinevoTextField> {
       obscureText: widget.obscureText,
       keyboardType: widget.keyboardType,
       textInputAction: widget.textInputAction,
-      maxLines: widget.maxLines,
+      inputFormatters: widget.inputFormatters,
+      textCapitalization: widget.textCapitalization,
+      maxLines: effectiveMaxLines,
+      minLines: widget.minLines,
       enabled: widget.enabled,
+      readOnly: widget.readOnly,
+      onTap: widget.onTap,
       style: textTheme.bodyLarge,
       onChanged: (value) {
         _runValidation(value);
@@ -128,7 +172,6 @@ class _CinevoTextFieldState extends State<CinevoTextField> {
       },
       validator: (value) {
         final result = widget.validator?.call(value);
-        // Sync state when Form.validate() is called on button press
         if (!_hasInteracted || _errorText != result) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
@@ -142,12 +185,29 @@ class _CinevoTextFieldState extends State<CinevoTextField> {
         return result;
       },
       decoration: InputDecoration(
+        filled: widget.fillColor != null,
+        fillColor: widget.fillColor,
         hintText: widget.hintText,
+        hintMaxLines: effectiveMaxLines > 1 ? effectiveMaxLines : 1,
         hintStyle: const TextStyle(color: AppColors.hintText),
-        prefixIcon: Icon(widget.prefixIcon, color: prefixIconColor, size: 20),
+        prefixIcon: widget.prefixIcon != null
+            ? Padding(
+                padding: effectiveMaxLines > 1
+                    ? const EdgeInsets.only(bottom: 36)
+                    : EdgeInsets.zero,
+                child: Icon(
+                  widget.prefixIcon,
+                  color: prefixIconColor,
+                  size: 20,
+                ),
+              )
+            : null,
         suffixIcon: resolvedSuffix,
         enabledBorder: _buildBorder(activeBorderColor),
         focusedBorder: _buildBorder(activeBorderColor, width: 1.8),
+        disabledBorder: _buildBorder(
+          AppColors.outlineVariant.withValues(alpha: 0.5),
+        ),
         errorBorder: _buildBorder(_errorColor),
         focusedErrorBorder: _buildBorder(_errorColor, width: 1.8),
         errorStyle: const TextStyle(color: _errorColor, fontSize: 12),
