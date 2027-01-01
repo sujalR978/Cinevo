@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
 class EmailVerificationService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  static String? _otp;
+  static String? _mail;
+  static DateTime? _exp;
 
   // 1. Service ID from your EmailJS Gmail service
   static const String _serviceId = 'service_rye06kd';
@@ -15,12 +15,8 @@ class EmailVerificationService {
   // 3. Replace with Public Key from EmailJS -> Account
   static const String _publicKey = 'a1--9E0K0SQmUMLf1';
 
-  /// Generates a 6-digit OTP, saves it in Firestore (valid 15 min), and emails it.
-  Future<void> sendOtp({
-    required String uid,
-    required String email,
-    required String fullName,
-  }) async {
+  /// Generates a 6-digit OTP (valid 15 min) and emails it.
+  Future<void> sendOtp({required String email}) async {
     final otp = (100000 + Random.secure().nextInt(900000)).toString();
     final expiresAt = DateTime.now().add(const Duration(minutes: 15));
 
@@ -30,16 +26,7 @@ class EmailVerificationService {
     final period = expiresAt.hour >= 12 ? 'PM' : 'AM';
     final formattedTime = '$hour12:$minute $period';
 
-    // 1. Save OTP in Firestore
-    await _firestore.collection('email_otps').doc(uid).set({
-      'otp': otp,
-      'email': email,
-      'expiresAt': Timestamp.fromDate(expiresAt),
-      'verified': false,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-
-    // 2. Send email via EmailJS REST API matching your template variables
+    // Send email via EmailJS REST API matching your template variables
     final response = await http.post(
       Uri.parse('https://api.emailjs.com/api/v1.0/email/send'),
       headers: {'Content-Type': 'application/json'},
@@ -60,31 +47,23 @@ class EmailVerificationService {
     if (response.statusCode != 200) {
       throw Exception('Failed to send OTP email: ${response.body}');
     }
+
+    _otp = otp;
+    _mail = email;
+    _exp = expiresAt;
   }
 
-  /// Verifies the 6-digit OTP against Firestore and marks the user verified.
-  Future<bool> verifyOtp({
-    required String uid,
-    required String enteredCode,
-    bool updateUserDoc = true,
-  }) async {
-    final docRef = _firestore.collection('email_otps').doc(uid);
-    final snap = await docRef.get();
-    if (!snap.exists) return false;
+  /// Returns true if the code matches this email and has not expired.
+  bool verifyOtp({required String email, required String code}) {
+    if (_otp == null || _mail != email) return false;
+    if (DateTime.now().isAfter(_exp!)) return false;
+    return _otp == code.trim();
+  }
 
-    final data = snap.data()!;
-    final savedCode = (data['code'] ?? data['otp'] ?? '').toString().trim();
-    if (savedCode != enteredCode.trim()) return false;
-
-    await docRef.delete();
-
-    final currentUser = FirebaseAuth.instance.currentUser;
-    if (updateUserDoc && currentUser != null && currentUser.uid == uid) {
-      await _firestore.collection('users').doc(uid).set({
-        'emailVerified': true,
-      }, SetOptions(merge: true));
-    }
-
-    return true;
+  /// Removes the OTP after the account is created.
+  void clearOtp() {
+    _otp = null;
+    _mail = null;
+    _exp = null;
   }
 }

@@ -215,23 +215,22 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
         };
       }).toList();
 
-      final appData = await _authService.registerTheatre(
-        ownerName: _ownerNameController.text.trim(),
-        businessEmail: _businessEmailController.text.trim().toLowerCase(),
-        ownerMobile: _ownerMobileController.text.trim(),
-        password: _passwordController.text,
-        theatres: theatrePayload,
-      );
-
-      final uid = appData['uid'] as String;
       final email = _businessEmailController.text.trim().toLowerCase();
       final ownerName = _ownerNameController.text.trim();
+      final mobile = _ownerMobileController.text.trim();
+      final pass = _passwordController.text;
 
-      await EmailVerificationService().sendOtp(
-        uid: uid,
-        email: email,
-        fullName: ownerName,
-      );
+      if (await _authService.isEmailRegistered(email)) {
+        throw Exception('This email is already registered.');
+      }
+
+      final otpService = EmailVerificationService();
+
+      // Only send the OTP here. Nothing is saved yet.
+      await otpService.sendOtp(email: email);
+
+      // Filled after the OTP is verified
+      Map<String, dynamic> appData = {};
 
       if (!mounted) return;
 
@@ -247,15 +246,21 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
           builder: (verifyContext) => VerifyEmailScreen(
             email: email,
             initialMessage: 'OTP sent to $email',
-            onVerifyCode: (code) => EmailVerificationService().verifyOtp(
-              uid: uid,
-              enteredCode: code,
-            ),
-            onResendEmail: () => EmailVerificationService().sendOtp(
-              uid: uid,
-              email: email,
-              fullName: ownerName,
-            ),
+            onVerifyCode: (code) async {
+              if (!otpService.verifyOtp(email: email, code: code)) return false;
+
+              // OTP is correct: create the login and save to Firestore
+              appData = await _authService.registerTheatre(
+                ownerName: ownerName,
+                businessEmail: email,
+                ownerMobile: mobile,
+                password: pass,
+                theatres: theatrePayload,
+              );
+              otpService.clearOtp();
+              return true;
+            },
+            onResendEmail: () => otpService.sendOtp(email: email),
             onVerified: () {
               final firstTheatre = _theatres.isNotEmpty
                   ? _theatres.first
@@ -284,6 +289,7 @@ class _PartnerTheatreCardState extends State<PartnerTheatreCard> {
                         (appData['ownerName'] as String?) ?? ownerName,
                     location: resolvedLocation,
                     onRefreshStatus: () async {
+                      final uid = appData['uid'] as String;
                       final latest = await _authService.getTheatreApplication(
                         uid,
                       );

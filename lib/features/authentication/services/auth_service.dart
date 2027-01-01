@@ -85,14 +85,20 @@ class AuthService {
         phone: phone.trim(),
         role: 'customer',
         status: 'active',
-        emailVerified: false,
+        emailVerified: true,
         createdAt: DateTime.now(),
       );
 
-      await _firestore
-          .collection('users')
-          .doc(firebaseUser.uid)
-          .set(newUser.toMap());
+      try {
+        await _firestore
+            .collection('users')
+            .doc(firebaseUser.uid)
+            .set(newUser.toMap());
+      } catch (e) {
+        // Saving failed, so remove the login to allow a retry
+        await firebaseUser.delete();
+        rethrow;
+      }
 
       try {
         await firebaseUser.sendEmailVerification();
@@ -314,6 +320,8 @@ class AuthService {
       throw Exception('Too many theatres in one registration.');
     }
 
+    User? newAdmin;
+
     try {
       // 1. Create only ONE Firebase account for the admin.
       final UserCredential credential = await _auth
@@ -327,6 +335,8 @@ class AuthService {
       if (firebaseUser == null) {
         throw Exception('Failed to create theatre admin account.');
       }
+
+      newAdmin = firebaseUser;
 
       await firebaseUser.updateDisplayName(ownerName.trim());
 
@@ -347,7 +357,7 @@ class AuthService {
         phone: ownerMobile.trim(),
         role: 'theatre_admin',
         status: 'pending_approval',
-        emailVerified: false,
+        emailVerified: true,
         createdAt: DateTime.now(),
       );
 
@@ -450,8 +460,11 @@ class AuthService {
         'currentStep': 2,
       };
     } on FirebaseAuthException catch (e) {
+      await newAdmin?.delete();
       throw Exception(_handleAuthException(e));
     } catch (e) {
+      // Saving failed, so remove the login to allow a retry
+      await newAdmin?.delete();
       if (e is Exception) rethrow;
       throw Exception('Theatre registration failed: $e');
     }
