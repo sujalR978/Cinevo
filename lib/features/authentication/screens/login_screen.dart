@@ -19,7 +19,8 @@ import 'package:lottie/lottie.dart';
 import '../widgets/auth_background.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final String? initialEmail;
+  const LoginScreen({super.key, this.initialEmail});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -198,7 +199,7 @@ class _LoginScreenState extends State<LoginScreen>
     animController.dispose();
   }
 
- Future<void> _handleSignIn() async {
+  Future<void> _handleSignIn() async {
     if (!_formKey.currentState!.validate()) return;
     _hideKeyboard();
 
@@ -256,7 +257,16 @@ class _LoginScreenState extends State<LoginScreen>
       if (mounted) setState(() => _isGoogleLoading = false);
     }
   }
-Future<void> _routeUserByRole(
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialEmail != null && widget.initialEmail!.isNotEmpty) {
+      _emailController.text = widget.initialEmail!.trim();
+    }
+  }
+
+  Future<void> _routeUserByRole(
     String role, {
     String status = 'active',
     String? uid,
@@ -277,8 +287,7 @@ Future<void> _routeUserByRole(
           destination = ApplicationUnderReviewScreen(
             applicationId:
                 appData?['applicationId'] as String? ?? 'CIN-PENDING',
-            theatreName:
-                appData?['theatreName'] as String? ?? 'Your Theatre',
+            theatreName: appData?['theatreName'] as String? ?? 'Your Theatre',
             applicantName: appData?['ownerName'] as String? ?? '',
             location:
                 '${appData?['city'] ?? ''}${appData?['state'] != null ? ', ${appData?['state']}' : ''}',
@@ -643,12 +652,19 @@ Future<void> _routeUserByRole(
                 TextButton(
                   onPressed: _isAnyLoading
                       ? null
-                      : () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => ForgotPasswordScreen(),
-                            ),
-                          );
+                      : () async {
+                          final returnedEmail = await Navigator.of(context)
+                              .push<String>(
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const ForgotPasswordScreen(),
+                                ),
+                              );
+                          if (!mounted) return;
+                          if (returnedEmail != null &&
+                              returnedEmail.isNotEmpty) {
+                            _emailController.text = returnedEmail.trim();
+                          }
                         },
                   style: TextButton.styleFrom(
                     padding: EdgeInsets.zero,
