@@ -432,7 +432,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
             color: AppColors.cardBlue.withValues(alpha: 0.45),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: AppColors.cardBorderGlow.withValues(alpha: 0.45),
+              color: const Color.fromARGB(181, 255, 255, 255),
               width: 1,
             ),
           ),
@@ -453,9 +453,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                         shape: BoxShape.circle,
                         color: AppColors.surfaceBright.withValues(alpha: 0.55),
                         border: Border.all(
-                          color: AppColors.cardBorderGlow.withValues(
-                            alpha: 0.55,
-                          ),
+                          color: const Color.fromARGB(138, 255, 255, 255),
                         ),
                       ),
                       child: const Icon(
@@ -537,7 +535,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
               color: AppColors.cardBlue.withValues(alpha: 0.42),
               borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: AppColors.cardBorderGlow.withValues(alpha: 0.50),
+                color: const Color.fromARGB(128, 255, 255, 255),
                 width: 1.1,
               ),
             ),
