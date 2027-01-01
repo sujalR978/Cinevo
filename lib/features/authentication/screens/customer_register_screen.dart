@@ -82,27 +82,25 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
     _setLoading(true);
 
     try {
-      final user = await _authService.registerCustomer(
-        fullName: _nameController.text.trim(),
-        email: _emailController.text.trim(),
-        phone: _phoneController.text.trim(),
-        password: _passwordController.text,
-      );
+      final name = _nameController.text.trim();
+      final mail = _emailController.text.trim().toLowerCase();
+      final phone = _phoneController.text.trim();
+      final pass = _passwordController.text;
+
+      if (await _authService.isEmailRegistered(mail)) {
+        throw Exception('This email is already registered.');
+      }
 
       final otpService = EmailVerificationService();
 
-      // Send the 6-digit OTP right after creating the user in Firestore
-      await otpService.sendOtp(
-        uid: user.uid,
-        email: user.email,
-        fullName: user.fullName,
-      );
+      // Only send the OTP here. Nothing is saved yet.
+      await otpService.sendOtp(email: mail);
 
       if (!mounted) return;
       _setLoading(false);
 
       // Play the low-visibility glassmorphic Lottie animation dialog ONCE
-      await _showMailSentDialog(user.email);
+      await _showMailSentDialog(mail);
 
       if (!mounted) return;
 
@@ -112,22 +110,22 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
         context,
         MaterialPageRoute(
           builder: (verifyContext) => VerifyEmailScreen(
-            email: user.email,
-            initialMessage:
-                'Account created! Enter the 6-digit code sent to your email.',
+            email: mail,
+            initialMessage: 'Enter the 6-digit code sent to your email.',
             onVerifyCode: (code) async {
-              return await otpService.verifyOtp(
-                uid: user.uid,
-                enteredCode: code,
+              if (!otpService.verifyOtp(email: mail, code: code)) return false;
+
+              // OTP is correct: create the login and save to Firestore
+              await _authService.registerCustomer(
+                fullName: name,
+                email: mail,
+                phone: phone,
+                password: pass,
               );
+              otpService.clearOtp();
+              return true;
             },
-            onResendEmail: () async {
-              await otpService.sendOtp(
-                uid: user.uid,
-                email: user.email,
-                fullName: user.fullName,
-              );
-            },
+            onResendEmail: () => otpService.sendOtp(email: mail),
             onUseDifferentEmail: () => Navigator.of(verifyContext).pop(),
           ),
         ),
