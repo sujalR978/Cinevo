@@ -7,9 +7,10 @@ import 'package:cinevo/features/authentication/screens/customer_register_screen.
 import 'package:cinevo/features/authentication/screens/forgot_password_screen.dart';
 import 'package:cinevo/features/authentication/screens/pending_approval_screen.dart';
 import 'package:cinevo/features/authentication/screens/theatre_register_screen.dart';
+
 import 'package:cinevo/features/authentication/services/auth_service.dart';
 import 'package:cinevo/features/authentication/widgets/auth_text_field.dart';
-import 'package:cinevo/features/authentication/widgets/cinevo_loader.dart';
+
 import 'package:cinevo/features/authentication/widgets/cinevo_loader_registration.dart';
 import 'package:cinevo/features/super%20admin/super_admin_homescreen.dart';
 import 'package:cinevo/features/user/user_homescreen.dart';
